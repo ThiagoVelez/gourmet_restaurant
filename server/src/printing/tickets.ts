@@ -50,6 +50,9 @@ export interface BillInput {
   tip?: number;
   payments?: { method: string; amount: number }[];
   copy?: boolean;
+  /** Restaurant header (logo, name, NIT...), see ticketHeader. */
+  header?: Buffer;
+  footer?: string;
 }
 
 const METHOD_LABEL: Record<string, string> = {
@@ -59,6 +62,7 @@ const METHOD_LABEL: Record<string, string> = {
 };
 
 function billBody(t: TicketBuilder, b: BillInput, title: string): void {
+  if (b.header) t.raw(b.header).rule();
   t.center(title);
   if (b.copy) t.center('COPIA');
   t.big(b.tableName);
@@ -84,6 +88,7 @@ export function renderPrebill(b: BillInput): Buffer {
   }
   t.rule();
   t.center('La propina es voluntaria');
+  if (b.footer) t.center(b.footer);
   return t.build();
 }
 
@@ -99,7 +104,7 @@ export function renderReceipt(b: BillInput): Buffer {
     for (const p of b.payments) t.text(twoCol(METHOD_LABEL[p.method] ?? p.method, formatCOP(p.amount)));
   }
   t.rule();
-  t.center('Gracias por su visita');
+  if (b.footer) t.center(b.footer);
   return t.build();
 }
 
@@ -114,10 +119,12 @@ export interface ShiftSummaryInput {
   cashBase?: number;
   expectedCash?: number;
   pendingDomicilios?: { name: string; total: number }[];
+  header?: Buffer;
 }
 
 export function renderShiftSummary(s: ShiftSummaryInput): Buffer {
   const t = new TicketBuilder();
+  if (s.header) t.raw(s.header).rule();
   t.center('CIERRE DE TURNO');
   t.text(`Abrio: ${s.openedBy}`);
   t.text(`Desde: ${ymdhm(s.openedAt)}`);

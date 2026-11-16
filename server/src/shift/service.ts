@@ -2,6 +2,7 @@ import type { Db } from '../db/db';
 import { AppError } from '../http/errors';
 import { shiftSummary, type ShiftSummary } from '../reports/service';
 import { enqueuePrint } from '../printing/queue';
+import { ticketHeader } from '../settings/service';
 import { renderShiftSummary } from '../printing/tickets';
 
 export interface Shift {
@@ -83,6 +84,7 @@ export function closeShift(db: Db, userId: number, now: Date): { shift: Shift; s
         cashBase: summary.cashBase,
         expectedCash: summary.expectedCash,
         pendingDomicilios: summary.pendingDomicilios,
+        header: ticketHeader(db),
       }),
       now,
     );

@@ -4,6 +4,7 @@ import { AppError } from '../http/errors';
 import type { AuthUser } from '../http/auth';
 import { currentShift } from '../shift/service';
 import { enqueuePrint } from '../printing/queue';
+import { getRestaurantInfo, ticketHeader } from '../settings/service';
 import { renderReceipt } from '../printing/tickets';
 import {
   accountLines,
@@ -152,6 +153,8 @@ function receiptPayload(
     tip,
     payments,
     copy,
+    header: ticketHeader(db),
+    footer: getRestaurantInfo(db).footer,
   });
 }
 

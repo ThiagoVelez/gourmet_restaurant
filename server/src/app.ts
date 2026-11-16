@@ -12,6 +12,7 @@ import { registerOrderRoutes } from './orders/routes';
 import { registerBillingRoutes } from './billing/routes';
 import { registerReservationRoutes } from './reservations/routes';
 import { registerReportRoutes } from './reports/routes';
+import { registerSettingsRoutes } from './settings/routes';
 import { registerSystemRoutes } from './system/routes';
 import { createPrintWorker, type PrintWorker } from './printing/queue';
 import type { PrinterDriver } from './printing/driver';
@@ -63,6 +64,7 @@ export async function buildApp(deps: Deps): Promise<FastifyInstance> {
   await registerUserRoutes(app);
   await registerShiftRoutes(app);
   await registerMenuRoutes(app);
+  await registerSettingsRoutes(app);
   await registerTableRoutes(app);
   await registerPrintingRoutes(app);
   await registerOrderRoutes(app);

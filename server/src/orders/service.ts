@@ -19,6 +19,7 @@ import { currentShift } from '../shift/service';
 import { getTable } from '../tables/service';
 import { getProductRow } from '../menu/service';
 import { enqueuePrint } from '../printing/queue';
+import { getRestaurantInfo, ticketHeader } from '../settings/service';
 import { renderComanda, renderPrebill, type ComandaInput } from '../printing/tickets';
 
 export const NOTE_MAX = 200;
@@ -347,6 +348,8 @@ export function prebill(db: Db, accountId: number, now: Date): AccountDetail {
         })),
         totals,
         suggestedTip: suggestedTip(totals.base),
+        header: ticketHeader(db),
+        footer: getRestaurantInfo(db).footer,
       }),
       now,
     );
