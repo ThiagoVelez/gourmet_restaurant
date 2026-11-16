@@ -8,7 +8,7 @@ import { FakeDriver } from '../src/printing/fakeDriver';
 import { createSession } from '../src/users/service';
 
 
-export async function makeTestApp(opts: { now?: Date } = {}) {
+export async function makeTestApp(opts: { now?: Date; logStream?: { write(msg: string): void } } = {}) {
   let current = opts.now ?? new Date('2026-01-01T12:00:00-05:00');
   const clock = {
     set(d: Date) {
@@ -23,6 +23,7 @@ export async function makeTestApp(opts: { now?: Date } = {}) {
     now: () => current,
     printerDriver: driver,
     photosDir,
+    logStream: opts.logStream,
   });
   let seq = 0;
   async function as(role: Role) {

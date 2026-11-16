@@ -9,6 +9,7 @@ import { backupNow } from './system/backup';
 import { registerClient } from './system/client';
 import { acquireInstanceLock, InstanceLockedError } from './system/instanceLock';
 import { listenWithFallback, PortInUseError } from './system/listen';
+import { createLogStream } from './system/logs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -22,8 +23,9 @@ async function main(): Promise<void> {
   const lock = acquireInstanceLock(dataDir);
   process.on('exit', () => lock.release());
 
+  const logStream = createLogStream(join(dataDir, 'logs'));
   const db = openDb(join(dataDir, 'restaurante.sqlite'));
-  const app = await buildApp({ db, now: () => new Date(), printerDriver: new TcpDriver(), photosDir });
+  const app = await buildApp({ db, now: () => new Date(), printerDriver: new TcpDriver(), photosDir, logStream });
 
   const distDir = fileURLToPath(new URL('../../client/dist', import.meta.url));
   if (!registerClient(app, distDir)) {
@@ -34,10 +36,11 @@ async function main(): Promise<void> {
     console.warn(m),
   );
   console.log('Restaurante en marcha:', app.server.address());
+  app.log.info({ address: app.server.address() }, 'Restaurante en marcha');
   app.printWorker.start();
 
   const runBackup = () =>
-    backupNow(db, backupsDir, new Date()).catch((e) => console.error('Error en la copia de seguridad:', e));
+    backupNow(db, backupsDir, new Date()).catch((e) => app.log.error(e, 'Error en la copia de seguridad'));
   void runBackup();
   const backupTimer = setInterval(runBackup, DAY_MS);
 

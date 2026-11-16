@@ -33,13 +33,25 @@ Luego abra PowerShell **como Administrador** en la carpeta del proyecto y ejecut
 powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
 ```
 
-Esto crea la tarea "Restaurante", que enciende el sistema al prender el computador y lo reinicia si se cae.
+Esto crea la tarea "Restaurante", que enciende el sistema al prender el computador y lo reinicia si se cae
+(lo vuelve a intentar cada minuto), y abre los puertos 80 y 8080 en el firewall de Windows para los celulares.
+
+**Verifique en el computador del restaurante** que la tarea arrancó: abra en el navegador `http://localhost`
+(o `http://localhost:8080`). La tarea corre como la cuenta del sistema (SYSTEM), así que Node.js y npm deben estar
+en el PATH del sistema, no solo en el de su usuario: el instalador oficial de Node.js lo hace por defecto. Si no abre,
+revise los registros (ver abajo) o reinstale Node.js marcando "Add to PATH".
 
 ## Dirección fija en el router
 
 Para que los celulares siempre encuentren el sistema, el computador debe tener siempre la misma dirección (IP).
 En el router, busque "reserva de DHCP" o "IP estática" y asigne una dirección fija al computador.
 Pida ayuda a quien instaló su internet si no encuentra esa opción.
+
+## Red WiFi solo para el personal
+
+Conecte el computador y los celulares de los meseros a una red WiFi **solo para el personal**, con clave, distinta
+de la WiFi que se ofrece a los clientes. El sistema funciona sin cifrado (HTTP) dentro de la red local, así que
+nadie ajeno al restaurante debe estar conectado a esa red.
 
 ## Configurar las impresoras
 
@@ -59,6 +71,11 @@ Los meseros solo pueden tomar pedidos cuando el dueño o administrador ha abiert
 
 Cada día, el sistema guarda una copia de la base de datos en `data\backups` (se conservan las últimas 30).
 Para estar tranquilo, copie esa carpeta de vez en cuando a una memoria USB.
+
+## Registros (para soporte técnico)
+
+El sistema anota lo que pasa en `data\logs\servidor-AAAA-MM-DD.log` (un archivo por día, se conservan 30 días).
+Si algo falla, esos archivos ayudan a quien le dé soporte a encontrar la causa.
 
 ## Si el puerto 80 está ocupado
 

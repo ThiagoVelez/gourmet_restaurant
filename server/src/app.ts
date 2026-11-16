@@ -22,6 +22,8 @@ export interface Deps {
   now: () => Date;
   printerDriver: PrinterDriver;
   photosDir: string;
+  /** Where Fastify writes its JSON log lines; no logging when absent. */
+  logStream?: { write(msg: string): void };
 }
 
 declare module 'fastify' {
@@ -33,7 +35,7 @@ declare module 'fastify' {
 }
 
 export async function buildApp(deps: Deps): Promise<FastifyInstance> {
-  const app = Fastify({ logger: false });
+  const app = Fastify({ logger: deps.logStream ? { level: 'info', stream: deps.logStream } : false });
   const hub = new Hub();
   app.decorate('hub', hub);
   app.decorate('deps', deps);

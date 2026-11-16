@@ -108,3 +108,50 @@ describe('registerClient', () => {
     expect(existsSync(join(tmp(), 'x'))).toBe(false);
   });
 });
+
+describe('createLogStream', () => {
+  it('writes to logs/servidor-YYYY-MM-DD.log (Colombia date) and the console, rolling over by day', async () => {
+    const { createLogStream } = await import('../src/system/logs');
+    const dir = tmp();
+    let now = new Date('2026-03-02T03:00:00Z'); // 2026-03-01 in Colombia
+    const echoed: string[] = [];
+    const stream = createLogStream(join(dir, 'logs'), { now: () => now, echo: (m) => echoed.push(m) });
+    stream.write('{"msg":"uno"}\n');
+    now = new Date('2026-03-02T15:00:00Z');
+    stream.write('{"msg":"dos"}\n');
+    stream.close();
+    const { readFileSync } = await import('node:fs');
+    expect(readFileSync(join(dir, 'logs', 'servidor-2026-03-01.log'), 'utf8')).toBe('{"msg":"uno"}\n');
+    expect(readFileSync(join(dir, 'logs', 'servidor-2026-03-02.log'), 'utf8')).toBe('{"msg":"dos"}\n');
+    expect(echoed).toEqual(['{"msg":"uno"}\n', '{"msg":"dos"}\n']);
+  });
+
+  it('keeps only the newest 30 log files', async () => {
+    const { createLogStream } = await import('../src/system/logs');
+    const dir = join(tmp(), 'logs');
+    const { mkdirSync } = await import('node:fs');
+    mkdirSync(dir);
+    for (let d = 1; d <= 31; d++) writeFileSync(join(dir, `servidor-2026-01-${String(d).padStart(2, '0')}.log`), 'x');
+    writeFileSync(join(dir, 'otro.txt'), 'x');
+    const stream = createLogStream(dir, { now: () => new Date('2026-02-01T15:00:00Z'), echo: () => {} });
+    stream.write('hola\n');
+    stream.close();
+    const files = readdirSync(dir).sort();
+    expect(files.filter((f) => f.startsWith('servidor-'))).toHaveLength(30);
+    expect(files).not.toContain('servidor-2026-01-01.log');
+    expect(files).not.toContain('servidor-2026-01-02.log');
+    expect(files).toContain('servidor-2026-02-01.log');
+    expect(files).toContain('otro.txt');
+  });
+
+  it('buildApp logs through the given stream', async () => {
+    const lines: string[] = [];
+    const { app } = await makeTestApp({ logStream: { write: (m: string) => void lines.push(m) } });
+    app.get('/boom', async () => {
+      throw new Error('kaput');
+    });
+    expect((await app.inject({ method: 'GET', url: '/boom' })).statusCode).toBe(500);
+    await app.close();
+    expect(lines.some((l) => l.includes('kaput'))).toBe(true);
+  });
+});
