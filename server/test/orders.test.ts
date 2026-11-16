@@ -369,6 +369,54 @@ describe('void, move, prebill', () => {
     expect(t.accountCount()).toBe(1);
   });
 
+  it('void on a precuenta account resets it to abierta', async () => {
+    const t = await withAccount('MESA 4');
+    await t.mesero.post(`/api/accounts/${t.accountId}/prebill`);
+    const status = () => (t.db.prepare('SELECT status FROM accounts WHERE id = ?').get(t.accountId) as { status: string }).status;
+    expect(status()).toBe('precuenta');
+    expect((await t.admin.post(`/api/lines/${t.lineIds[1]}/void`)).statusCode).toBe(200);
+    expect(status()).toBe('abierta');
+  });
+
+  it('comanda reprint: admin re-enqueues live lines per target as COPIA; mesero 403', async () => {
+    const t = await withAccount('MESA 1');
+    await t.mesero.post('/api/orders/send', {
+      requestId: randomUUID(),
+      tableId: t.tableId('MESA 1'),
+      lines: [t.line(t.churrasco, 1, { note: 'sin sal', modifierIds: [t.queso] })],
+    });
+    await t.admin.post(`/api/lines/${t.lineIds[1]}/void`);
+    const spy = vi.spyOn(t.app.hub, 'broadcast');
+    expect((await t.mesero.post(`/api/accounts/${t.accountId}/comandas/reprint`)).statusCode).toBe(403);
+    const before = t.jobs().length;
+    const res = await t.admin.post(`/api/accounts/${t.accountId}/comandas/reprint`);
+    expect(res.statusCode).toBe(200);
+    const jobs = t.jobs().slice(before);
+    expect(res.json().jobIds).toHaveLength(1);
+    // The only live lines are kitchen lines (the limonada was voided).
+    expect(jobs.map((j) => j.target)).toEqual(['cocina']);
+    expect(jobs[0].text).toContain('COPIA');
+    expect(jobs[0].text).toContain('PEDIDO');
+    expect(jobs[0].text).toContain('MESA 1');
+    expect(jobs[0].text).toContain('2 x Churrasco');
+    expect(jobs[0].text).toContain('1 x Churrasco');
+    expect(jobs[0].text).toContain('  + Queso extra');
+    expect(jobs[0].text).toContain('  >> sin sal');
+    expect(jobs[0].text).not.toContain('Limonada');
+    expect(spy).not.toHaveBeenCalledWith('tables');
+    expect((await t.admin.post('/api/accounts/9999/comandas/reprint')).statusCode).toBe(404);
+  });
+
+  it('comanda reprint works without an open shift', async () => {
+    const t = await withAccount('MESA 1');
+    t.db.prepare("UPDATE accounts SET status = 'pagada' WHERE id = ?").run(t.accountId);
+    expect((await t.admin.post('/api/shift/close')).statusCode).toBe(200);
+    const before = t.jobs().length;
+    const res = await t.admin.post(`/api/accounts/${t.accountId}/comandas/reprint`);
+    expect(res.statusCode).toBe(200);
+    expect(t.jobs().slice(before).map((j) => j.target).sort()).toEqual(['bar', 'cocina']);
+  });
+
   it('GET unknown account → 404', async () => {
     const t = await setup();
     const mesero = await t.as('mesero');

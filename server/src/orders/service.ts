@@ -283,6 +283,8 @@ export function voidLine(db: Db, lineId: number, user: AuthUser, now: Date): Ord
     const account = getOpenAccountRow(db, row.account_id);
     if (row.voided) throw new AppError(409, 'LINEA_ANULADA');
     db.prepare('UPDATE order_lines SET voided = 1, voided_by = ? WHERE id = ?').run(user.id, lineId);
+    // A printed prebill no longer matches the account.
+    if (account.status === 'precuenta') db.prepare("UPDATE accounts SET status = 'abierta' WHERE id = ?").run(account.id);
     const table = getTableAny(db, account.table_id);
     const line = toLine({ ...row, voided: 1, voided_by: user.id });
     enqueuePrint(
@@ -299,6 +301,35 @@ export function voidLine(db: Db, lineId: number, user: AuthUser, now: Date): Ord
       now,
     );
     return line;
+  })();
+}
+
+/** Re-enqueue the account's live sent lines as comandas (one per target) marked COPIA. Any account status. */
+export function reprintComandas(db: Db, accountId: number, now: Date): { jobIds: number[] } {
+  return db.transaction(() => {
+    const account = getAccountRow(db, accountId);
+    const table = getTableAny(db, account.table_id);
+    const byTarget = new Map<PrinterTarget, ComandaInput['items']>();
+    for (const l of accountLines(db, account.id)) {
+      if (l.voided || !l.sentAt) continue;
+      const items = byTarget.get(l.target) ?? [];
+      items.push(comandaItem(l));
+      byTarget.set(l.target, items);
+    }
+    const jobIds: number[] = [];
+    for (const [target, items] of byTarget) {
+      const payload = renderComanda({
+        kind: 'pedido',
+        table: table.name,
+        account: table.multiple ? account.name : null,
+        waiter: userName(db, account.opened_by),
+        at: now,
+        items,
+        copy: true,
+      });
+      jobIds.push(enqueuePrint(db, target, payload, now));
+    }
+    return { jobIds };
   })();
 }
 

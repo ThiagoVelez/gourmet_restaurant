@@ -44,6 +44,11 @@ describe('renderComanda', () => {
     expect([...buf.subarray(0, 5)]).toEqual([0x1b, 0x40, 0x1b, 0x74, 19]);
     expect([...buf.subarray(buf.length - 4)]).toEqual([0x1d, 0x56, 66, 0]);
   });
+  it('copy flag prints COPIA', () => {
+    const base = { kind: 'pedido' as const, table: '5', account: null, waiter: 'Ana', at, items: [] };
+    expect(decode(renderComanda({ ...base, copy: true }))).toContain('COPIA');
+    expect(decode(renderComanda(base))).not.toContain('COPIA');
+  });
   it('anulacion header', () => {
     const a = decode(renderComanda({ kind: 'anulacion', table: '5', account: null, waiter: 'Ana', at, items: [] }));
     expect(a).toContain('*** ANULACION ***');

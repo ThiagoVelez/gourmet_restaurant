@@ -52,6 +52,7 @@ export function ChargeAccount() {
   const tipTouched = useRef(false);
   const [rows, setRows] = useState<PaymentRow[]>([{ method: 'efectivo', amount: '' }]);
   const [voiding, setVoiding] = useState<OrderLine | null>(null);
+  const [confirmComandas, setConfirmComandas] = useState(false);
   const [done, setDone] = useState<Done | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -121,6 +122,18 @@ export function ChargeAccount() {
     try {
       await api('POST', `/api/accounts/${accountId}/receipt/reprint`);
       setInfo('Recibo enviado a imprimir');
+    } catch (e) {
+      setError(billingError(e));
+    }
+  };
+
+  const reprintComandas = async () => {
+    setConfirmComandas(false);
+    setError('');
+    setInfo('');
+    try {
+      await api('POST', `/api/accounts/${accountId}/comandas/reprint`);
+      setInfo('Comandas enviadas a imprimir');
     } catch (e) {
       setError(billingError(e));
     }
@@ -218,6 +231,11 @@ export function ChargeAccount() {
             <button type="button" className="btn" onClick={() => void prebill()}>
               Imprimir cuenta
             </button>
+            {canVoid && (
+              <button type="button" className="btn" onClick={() => setConfirmComandas(true)}>
+                Reimprimir comandas
+              </button>
+            )}
           </div>
         </section>
       )}
@@ -324,6 +342,26 @@ export function ChargeAccount() {
             Cobrar
           </button>
         </section>
+      )}
+
+      {confirmComandas && (
+        <div className="sheet-backdrop" onClick={() => setConfirmComandas(false)}>
+          <div
+            className="sheet"
+            role="dialog"
+            aria-label="¿Reimprimir las comandas?"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2>¿Reimprimir las comandas?</h2>
+            <p className="muted">Cocina y barra recibirán una COPIA de todo lo pedido en esta cuenta.</p>
+            <button type="button" className="btn primary" onClick={() => void reprintComandas()}>
+              Reimprimir
+            </button>
+            <button type="button" className="link-btn" onClick={() => setConfirmComandas(false)}>
+              Cancelar
+            </button>
+          </div>
+        </div>
       )}
 
       {voiding && (

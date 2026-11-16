@@ -46,7 +46,8 @@ export async function registerBillingRoutes(app: FastifyInstance): Promise<void>
     return result;
   });
 
-  app.post('/api/accounts/:id/receipt/reprint', { preHandler: adminGuarded }, async (req) =>
+  // Reprints work without an open shift (e.g. after closing).
+  app.post('/api/accounts/:id/receipt/reprint', { preHandler: [authenticate, requireRole('dueno', 'admin')] }, async (req) =>
     reprintReceipt(db, idParam(req), app.deps.now()),
   );
 }

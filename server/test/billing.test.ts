@@ -343,7 +343,20 @@ describe('shift guard', () => {
     expect((await t.admin.post('/api/accounts/1/split', { moves: [] })).json().error).toBe('TURNO_CERRADO');
     expect((await t.admin.post('/api/accounts/1/charge', { payments: [], tip: 0 })).json().error).toBe('TURNO_CERRADO');
     expect((await t.admin.get('/api/accounts/1/bill')).json().error).toBe('TURNO_CERRADO');
-    expect((await t.admin.post('/api/accounts/1/receipt/reprint')).json().error).toBe('TURNO_CERRADO');
+  });
+
+  it('receipt reprint works without an open shift (dueño/admin only)', async () => {
+    const t = await setup();
+    const { accountId } = await t.send('MESA 1', [t.line(t.churrasco, 2)]);
+    await t.admin.post(`/api/accounts/${accountId}/charge`, { payments: [{ method: 'efectivo', amount: 98333 }], tip: 8333 });
+    expect((await t.admin.post('/api/shift/close')).statusCode).toBe(200);
+    expect((await t.mesero.post(`/api/accounts/${accountId}/receipt/reprint`)).statusCode).toBe(403);
+    const res = await t.admin.post(`/api/accounts/${accountId}/receipt/reprint`);
+    expect(res.statusCode).toBe(200);
+    const last = t.jobs()[t.jobs().length - 1];
+    expect(last.text).toContain('RECIBO');
+    expect(last.text).toContain('COPIA');
+    expect((await t.admin.post('/api/accounts/9999/receipt/reprint')).json().error).toBe('CUENTA_NO_ENCONTRADA');
   });
 });
 

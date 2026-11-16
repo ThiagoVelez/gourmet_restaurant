@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { AppError } from '../http/errors';
 import { authenticate, requireOpenShift, requireRole } from '../http/auth';
-import { getAccountDetail, moveAccount, parseSendInput, prebill, sendOrder, voidLine } from './service';
+import { getAccountDetail, moveAccount, parseSendInput, prebill, reprintComandas, sendOrder, voidLine } from './service';
 
 const idParam = (req: FastifyRequest): number => {
   const id = Number((req.params as { id: string }).id);
@@ -28,6 +28,11 @@ export async function registerOrderRoutes(app: FastifyInstance): Promise<void> {
     app.hub.broadcast('tables');
     return line;
   });
+
+  // Reprints work without an open shift (e.g. after closing).
+  app.post('/api/accounts/:id/comandas/reprint', { preHandler: [authenticate, requireRole('dueno', 'admin')] }, async (req) =>
+    reprintComandas(db, idParam(req), app.deps.now()),
+  );
 
   app.post('/api/accounts/:id/move', { preHandler: guarded }, async (req) => {
     const { toTableId } = (req.body ?? {}) as { toTableId?: unknown };

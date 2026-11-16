@@ -93,6 +93,7 @@ function mockFetch(extra: Handler = () => undefined) {
     if (/\/split$/.test(url)) return json({ newAccountId: 99 });
     if (/\/charge$/.test(url)) return json({ receiptJobId: body?.payments?.length ? 500 : null });
     if (/\/receipt\/reprint$/.test(url)) return json({ receiptJobId: 501 });
+    if (/\/comandas\/reprint$/.test(url)) return json({ jobIds: [601, 602] });
     if (/\/prebill$/.test(url)) return json({ ...accounts[10], status: 'precuenta' });
     if (/^\/api\/lines\/\d+\/void$/.test(url)) return json({});
     return json({ error: 'NO' }, 404);
@@ -232,6 +233,20 @@ describe('ChargeAccount', () => {
     await u.click(screen.getByRole('button', { name: '10 %' }));
     expect(tip.value).toBe('8333');
     expect((screen.getByRole('button', { name: 'Cobrar' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('"Reimprimir comandas" asks for confirmation, then calls the reprint endpoint', async () => {
+    const u = user();
+    const f = setup('/caja/10');
+    await u.click(await screen.findByRole('button', { name: 'Reimprimir comandas' }));
+    const dialog = screen.getByRole('dialog', { name: '¿Reimprimir las comandas?' });
+    await u.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(calls(f, 'POST', '/api/accounts/10/comandas/reprint')).toHaveLength(0);
+    await u.click(screen.getByRole('button', { name: 'Reimprimir comandas' }));
+    await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reimprimir' }));
+    await waitFor(() => expect(calls(f, 'POST', '/api/accounts/10/comandas/reprint')).toHaveLength(1));
+    expect(await screen.findByText('Comandas enviadas a imprimir')).toBeTruthy();
   });
 
   it('"Imprimir cuenta" calls prebill', async () => {

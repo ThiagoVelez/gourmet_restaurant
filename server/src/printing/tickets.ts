@@ -13,11 +13,14 @@ export interface ComandaInput {
   waiter: string;
   at: Date;
   items: { qty: number; name: string; note: string; modifiers: string[] }[];
+  /** Reprint of an earlier comanda. */
+  copy?: boolean;
 }
 
 export function renderComanda(c: ComandaInput): Buffer {
   const t = new TicketBuilder();
   t.center(c.kind === 'anulacion' ? '*** ANULACION ***' : 'PEDIDO');
+  if (c.copy) t.center('COPIA');
   t.big(c.table);
   if (c.account) t.text(`Cuenta: ${c.account}`);
   t.text(twoCol(c.waiter, hhmm(c.at)));
