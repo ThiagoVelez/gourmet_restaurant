@@ -23,7 +23,7 @@ export function App() {
       <Route path="/login" element={user ? <Navigate to="/mesas" replace /> : <Login />} />
       <Route element={<RequireSession />}>
         <Route path="/mesas" element={<FloorPlan />} />
-        <Route path="/mesas/:id" element={<OrderScreen />} />
+        <Route path="/mesas/:tableId" element={<OrderScreen />} />
         <Route path="*" element={<Navigate to="/mesas" replace />} />
       </Route>
     </Routes>

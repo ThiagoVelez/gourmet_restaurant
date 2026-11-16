@@ -5,6 +5,7 @@ import { api } from '../api';
 import { useRealtime } from '../realtime';
 import { Header, type PrinterStatus } from '../components/Header';
 import { TableTile } from '../components/TableTile';
+import { dismissNotice, useNotices } from '../state/draft';
 
 export interface FloorAccount { id: number; name: string | null; status: string; total: number; openedBy: number }
 export type FloorTable = Table & {
@@ -22,6 +23,7 @@ export function FloorPlan() {
   const [printers, setPrinters] = useState<PrinterStatus | null>(null);
   const [picking, setPicking] = useState<FloorTable | null>(null);
   const [newName, setNewName] = useState('');
+  const notices = useNotices();
 
   const loadFloor = useCallback(() => {
     api<FloorTable[]>('GET', '/api/floor').then(setTables, () => {});
@@ -51,6 +53,15 @@ export function FloorPlan() {
   return (
     <div className="floor">
       <Header printers={printers} />
+      {notices.map((n) => (
+        <div key={n.id} className="banner danger notice">
+          <span>{n.tableName}</span>
+          <span>{n.message}</span>
+          <button type="button" className="btn" aria-label="Cerrar aviso" onClick={() => dismissNotice(n.id)}>
+            ✕
+          </button>
+        </div>
+      ))}
       <div className="floor-scroll">
         <div className="floor-grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(72px, 1fr))` }}>
           {tables?.map((t) => <TableTile key={t.id} table={t} onSelect={select} />)}

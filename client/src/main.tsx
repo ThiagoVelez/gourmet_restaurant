@@ -4,9 +4,11 @@ import { BrowserRouter } from 'react-router-dom';
 import { App } from './App';
 import { outbox } from './outbox';
 import { startSession } from './state/session';
+import { installRejectionHandler } from './state/draft';
 import './theme.css';
 
 startSession();
+installRejectionHandler();
 outbox.start();
 
 createRoot(document.getElementById('root')!).render(
