@@ -124,8 +124,8 @@ scripts/install-windows.ps1  start server at boot
 `users(id, name, role, username UNIQUE NULL, pin_hash NULL, password_hash NULL, active)`,
 `sessions(token PK, user_id, created_at)`,
 `shifts(id, opened_by, opened_at, closed_at NULL, closed_by NULL, cash_base)`,
-`categories(id, name, sort, target)`,
-`products(id, category_id, name, description, price, tax_kind, photo_path NULL, available, favorite, target_override NULL, sort)`,
+`categories(id, name, sort, target, photo_path NULL)`,
+`products(id, category_id, code UNIQUE NULL, name, description, price, tax_kind, photo_path NULL, available, favorite, target_override NULL, sort)`,
 `modifiers(id, product_id, name, price)`,
 `tables(id, name, x, y, multiple, kind, active)`,
 `accounts(id, table_id, name NULL, opened_by, opened_at, status, parent_account_id NULL, shift_id)`,
@@ -194,7 +194,7 @@ Order lines copy `name`, `unit_price`, `tax_kind`, `target` and modifier names/p
 **Interfaces:**
 - Produces:
   - `GET /api/menu` (any logged-in) → `{ categories: Category[], products: Product[], modifiers: Modifier[] }` sorted by `sort`; products include `photoUrl` (`/photos/<id>.webp?v=<mtime>` or null) and `effectiveTarget`.
-  - Dueño/admin CRUD: `POST/PUT/DELETE /api/categories` `{ name, sort, target }`; `POST/PUT/DELETE /api/products` `{ categoryId, name, description, price, taxKind='impoconsumo', available=true, favorite=false, targetOverride=null, sort }`; `POST/PUT/DELETE /api/products/:id/modifiers` `{ name, price }`. `price` must be an integer ≥ 0 (`400 PRECIO_INVALIDO`). Deleting a category with products → `409 CATEGORIA_CON_PRODUCTOS`.
+  - Dueño/admin CRUD: `POST/PUT/DELETE /api/categories` `{ name, sort, target }`; `POST/PUT/DELETE /api/products` `{ categoryId, code=null, name, description, price, taxKind='impoconsumo', available=true, favorite=false, targetOverride=null, sort }`; `POST/PUT/DELETE /api/products/:id/modifiers` `{ name, price }`. `price` must be an integer ≥ 0 (`400 PRECIO_INVALIDO`). Deleting a category with products → `409 CATEGORIA_CON_PRODUCTOS`. Duplicate non-null `code` → `409 CODIGO_REPETIDO`. Categories also accept a photo (`POST /api/categories/:id/photo`, same processing, 200×200) and expose `photoUrl`.
   - `POST /api/products/:id/photo` multipart field `photo` → `sharp` resize to fit 600×600, WebP quality 80, saved to `${photosDir}/<id>.webp`; non-image → `400 IMAGEN_INVALIDA`. Static route `/photos/*`.
   - Every change broadcasts `menu`.
 
@@ -402,13 +402,14 @@ Order lines copy `name`, `unit_price`, `tax_kind`, `target` and modifier names/p
 **Interfaces:**
 - Consumes: `GET /api/menu`, `GET /api/accounts/:id`, `outbox`.
 - Produces: route `/mesas/:tableId` (`?cuenta=<id>` or `?nueva=<name>`).
-  - Layout top→bottom: sticky header (table name, account total, **Enviar (n)** button); "★ Favoritos" row (products with `favorite`); category tabs; search input (filters across all categories, accent-insensitive); product grid (photo thumbnail, name, price). No full-menu scroll: one category visible at a time.
+  - Layout top→bottom: sticky header (table name, account total, **Enviar (n)** button); sticky search bar placeholder "Buscar producto (nombre, categoría, código)"; "★ Favoritos" row (products with `favorite`); horizontally scrollable category tabs with category photo; product grid (photo thumbnail, name, price). No accordion / full-menu scroll: one category visible at a time.
+  - Search: `searchProducts(menu, query): Product[]` in `client/src/state/search.ts` — normalize both sides (lowercase, strip accents with `normalize('NFD')`), split query into words, a product matches when **every** word is a substring of `code + ' ' + name + ' ' + categoryName`; exact code match ranks first, then name-starts-with, then the rest alphabetically. While the query is non-empty the grid shows results from all categories; tapping a result adds +1 and keeps the query; ✕ clears it.
   - Tap product → +1 in draft (badge shows qty). Long-press (500 ms) or tapping the draft line → `LineEditor` (qty −/+, note, modifiers checklist with prices). Unavailable products greyed and not tappable.
   - Draft per table persisted in `localStorage['draft:<tableId>:<accountKey>']` (`useDraft`).
   - Enviar → builds `SendRequest` with a new `crypto.randomUUID()`, `outbox.enqueue`, clears draft, navigates back to `/mesas`. If later rejected with `AGOTADO`, restores the draft lines to that table and shows "Agotado: <names>"; `TURNO_CERRADO` → restores draft and shows the waiting screen.
   - Below the grid: already-sent lines (read-only) with total; buttons **Precuenta**, **Dividir cuenta**, **Mover**.
 
-- [ ] **Step 1:** Tests: tapping "Churrasco" twice → button reads `Enviar (2)`; search "pina" finds "Piña colada"; tapping Enviar enqueues one request with `lines: [{productId, qty: 2, note:'', modifierIds: []}]` and navigates to `/mesas`; adding modifier "queso" in LineEditor sends its id; `keeps draft on AGOTADO`: simulated rejection restores the draft and shows "Agotado: Churrasco".
+- [ ] **Step 1:** Tests: tapping "Churrasco" twice → button reads `Enviar (2)`; search "pina" finds "Piña colada"; search "asados" lists the products of category "Asados al carbón"; search "205" puts the product with code `205` first; search "chur term" matches "Churrasco término medio" (multi-word); tapping a search result twice → `Enviar (2)` and the query stays; tapping Enviar enqueues one request with `lines: [{productId, qty: 2, note:'', modifierIds: []}]` and navigates to `/mesas`; adding modifier "queso" in LineEditor sends its id; `keeps draft on AGOTADO`: simulated rejection restores the draft and shows "Agotado: Churrasco".
 - [ ] **Step 2–4:** FAIL → implement → PASS.
 - [ ] **Step 5:** Commit `feat(client): fast order screen with drafts and modifiers`.
 

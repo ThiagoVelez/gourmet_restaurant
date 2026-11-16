@@ -159,6 +159,14 @@ internet en pleno turno.
 3. Tocar **Enviar** → se crean las comandas y se imprimen.
 
 Detalles:
+- **Barra de búsqueda** siempre visible arriba (como en Loggro), que busca por **nombre del
+  producto, nombre de la categoría o código**, sin importar tildes ni mayúsculas y con
+  palabras parciales ("chur" → Churrasco). Los resultados se pueden tocar directamente para
+  sumarlos a la mesa, y el texto se mantiene para agregar varios seguidos (botón ✕ para
+  borrar).
+- Mejora frente a Loggro: en lugar de categorías que se despliegan una debajo de otra
+  (acordeón con scroll largo), las categorías van en **pestañas con foto** y se ve una sola
+  categoría a la vez.
 - Mantener presionado un producto (o tocar la línea en el resumen) permite: cambiar
   cantidad, agregar nota ("sin cebolla", "término medio") y agregar **adiciones**.
 - **Adiciones (extras)**: cada producto puede tener una lista de adiciones con precio
@@ -205,8 +213,8 @@ Detalles:
 - Todo se guarda en pesos enteros (sin decimales); el redondeo de impuestos es por línea.
 
 ### 6.7 Menú (administración)
-- Categorías: nombre, orden, destino de impresión.
-- Productos: nombre, descripción, precio, foto (subida desde el celular o PC, se redimensiona
+- Categorías: nombre, orden, destino de impresión, foto opcional.
+- Productos: código opcional (único, p. ej. "205"), nombre, descripción, precio, foto (subida desde el celular o PC, se redimensiona
   en el servidor), categoría, disponible/agotado, favorito.
 - Un producto marcado como agotado aparece deshabilitado para los meseros.
 
