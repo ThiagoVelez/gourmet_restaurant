@@ -59,4 +59,12 @@ describe('app skeleton', () => {
     a.close();
     expect(() => openDb(file).close()).not.toThrow();
   });
+
+  it('table kind defaults to normal', () => {
+    const db = openDb(':memory:');
+    cleanup.push(() => db.close());
+    db.prepare('INSERT INTO tables (name, x, y) VALUES (?, ?, ?)').run('M1', 0, 0);
+    const row = db.prepare('SELECT kind FROM tables').get() as { kind: string };
+    expect(row.kind).toBe('normal');
+  });
 });
