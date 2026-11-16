@@ -1,0 +1,12 @@
+{
+  "name": "gourmet-restaurant",
+  "private": true,
+  "workspaces": ["shared"],
+  "scripts": {
+    "test": "npm test --workspaces --if-present"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}
