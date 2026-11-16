@@ -19,6 +19,8 @@ let status: ConnectionStatus = 'offline';
 let started = false;
 let backoff = MIN_BACKOFF_MS;
 let hadFailure = false;
+let current: WebSocket | null = null;
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
 function wsUrl(): string {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -31,26 +33,35 @@ function setStatus(next: ConnectionStatus): void {
   for (const l of statusListeners) l();
 }
 
+function refetchAll(): void {
+  for (const s of [...subscribers]) s.cb();
+  for (const l of [...reconnectListeners]) l();
+}
+
 function connect(): void {
+  reconnectTimer = null;
   let ws: WebSocket;
   try {
     ws = new WebSocket(wsUrl());
   } catch {
+    current = null;
     hadFailure = true;
     scheduleReconnect();
     return;
   }
+  current = ws;
   let closed = false;
   ws.onopen = () => {
+    if (ws !== current) return;
     backoff = MIN_BACKOFF_MS;
     setStatus('online');
     if (hadFailure) {
       // We may have missed events while disconnected: everyone refetches.
-      for (const s of [...subscribers]) s.cb();
-      for (const l of [...reconnectListeners]) l();
+      refetchAll();
     }
   };
   ws.onmessage = (e: MessageEvent) => {
+    if (ws !== current) return;
     let type: unknown;
     try {
       type = (JSON.parse(String(e.data)) as { type?: unknown }).type;
@@ -61,8 +72,9 @@ function connect(): void {
   };
   ws.onerror = () => ws.close();
   ws.onclose = () => {
-    if (closed) return;
+    if (closed || ws !== current) return;
     closed = true;
+    current = null;
     hadFailure = true;
     setStatus('offline');
     scheduleReconnect();
@@ -72,13 +84,42 @@ function connect(): void {
 function scheduleReconnect(): void {
   const delay = backoff;
   backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
-  setTimeout(connect, delay);
+  reconnectTimer = setTimeout(connect, delay);
+}
+
+/**
+ * The phone woke up (tab visible again) or got its network back: events may have been missed, so everyone
+ * refetches, and a socket that is not OPEN is replaced right away instead of waiting for the backoff.
+ */
+function wake(): void {
+  refetchAll();
+  if (current && current.readyState === WebSocket.OPEN) return;
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+  const old = current;
+  current = null;
+  if (old) {
+    try {
+      old.close();
+    } catch {
+      /* already closing */
+    }
+  }
+  hadFailure = true;
+  backoff = MIN_BACKOFF_MS;
+  connect();
 }
 
 /** Opens the single shared socket the first time anyone needs it; it then stays open (reconnecting) forever. */
 function ensureStarted(): void {
   if (started || typeof WebSocket === 'undefined') return;
   started = true;
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') wake();
+    });
+  }
+  if (typeof window !== 'undefined') window.addEventListener('online', wake);
   connect();
 }
 

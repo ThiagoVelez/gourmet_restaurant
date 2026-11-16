@@ -1,7 +1,15 @@
-import { useSession } from '../state/session';
+import { useEffect } from 'react';
+import { refreshShift, useSession } from '../state/session';
+
+/** Safety net when the "shift" realtime event is missed (socket dropped while the phone slept). */
+const POLL_MS = 15_000;
 
 export function WaitingShift() {
   const { user, logout } = useSession();
+  useEffect(() => {
+    const timer = setInterval(() => void refreshShift(), POLL_MS);
+    return () => clearInterval(timer);
+  }, []);
   return (
     <div className="screen centered">
       <h1>Esperando apertura del turno</h1>

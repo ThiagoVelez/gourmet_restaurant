@@ -42,6 +42,8 @@ export async function buildApp(deps: Deps): Promise<FastifyInstance> {
   // Created but not started: main.ts calls app.printWorker.start().
   app.decorate('printWorker', createPrintWorker(deps, hub, { log: (m, e) => app.log.error(e, m) }));
   app.addHook('onClose', async () => app.printWorker.stop());
+  hub.startHeartbeat();
+  app.addHook('onClose', async () => hub.stopHeartbeat());
 
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof AppError) {
