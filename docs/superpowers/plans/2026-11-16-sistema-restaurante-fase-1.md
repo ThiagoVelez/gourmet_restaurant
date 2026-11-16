@@ -294,8 +294,9 @@ Order lines copy `name`, `unit_price`, `tax_kind`, `target` and modifier names/p
   - `POST /api/accounts/:id/charge` (dueño/admin) `{ payments: { method, amount }[], tip: number }` → `{ receiptJobId }`. Requires `sum(amounts) === total + tip` (`400 PAGO_NO_CUADRA { expected }`). Inserts payment rows (tip stored on the first row) with the current shift id; status `pagada`; enqueues receipt to `bar`; broadcasts `tables`.
   - Account on a `consumo_personal` table: `charge` with `payments: []` and `tip: 0` sets status `cortesia` (no payment rows).
   - `GET /api/accounts/:id/bill` → `{ lines, totals, suggestedTip }`.
+  - `POST /api/accounts/:id/receipt/reprint` (dueño/admin) → re-enqueues the receipt of a `pagada` account to `bar` with header `COPIA`; account not paid → `409 CUENTA_NO_PAGADA`.
 
-- [ ] **Step 1:** Tests: 3 cervezas (qty 3) move qty 1 → original line qty 2, new account line qty 1, totals sum to original; move qty 4 → 400; move all → 400; charge 90000 + tip 8333 with `[{efectivo:50000},{tarjeta:48333}]` → 200, table `libre`; mismatched sum → 400 with `expected: 98333`; mesero charge → 403; consumo personal → status `cortesia`; charging one of two split accounts leaves table `ocupada`.
+- [ ] **Step 1:** Tests: 3 cervezas (qty 3) move qty 1 → original line qty 2, new account line qty 1, totals sum to original; move qty 4 → 400; move all → 400; charge 90000 + tip 8333 with `[{efectivo:50000},{tarjeta:48333}]` → 200, table `libre`; mismatched sum → 400 with `expected: 98333`; mesero charge → 403; reprint of a paid account enqueues a ticket containing `COPIA`, reprint of an unpaid one → 409; consumo personal → status `cortesia`; charging one of two split accounts leaves table `ocupada`.
 - [ ] **Step 2–4:** FAIL → implement → PASS.
 - [ ] **Step 5:** Commit `feat(server): split bills and charging`.
 
@@ -425,8 +426,8 @@ Order lines copy `name`, `unit_price`, `tax_kind`, `target` and modifier names/p
 - Produces:
   - `/mesas/:tableId/dividir`: two columns (cuenta original / cuenta nueva); tap a line moves 1 unit; "Mover todo" per line; confirm calls `split`.
   - Move dialog: list of free or multiple tables → `move`.
-  - `/caja` (dueño/admin): list of open and precuenta accounts (precuenta first); tap → `/caja/:accountId`: lines, base, impuesto, total, tip field prefilled with `suggestedTip` (buttons 10 %, 0 %, edit), payment rows (method + amount; "Resto" fills the remainder), **Cobrar** enabled only when payments equal total + tip; consumo personal shows **Registrar cortesía**. Void button per line (dueño/admin) with confirm.
-- [ ] **Step 1:** Tests: split moving 1 of 3 cervezas calls `split` with `{moves:[{lineId, qty:1}]}`; charge screen for total 90000 shows tip 8333 and enables Cobrar only after payments sum 98333; consumo personal shows "Registrar cortesía".
+  - `/caja` (dueño/admin): list of open and precuenta accounts (precuenta first); tap → `/caja/:accountId`: lines, base, impuesto, total, tip field prefilled with `suggestedTip` (buttons 10 %, 0 %, edit), payment rows (method + amount; "Resto" fills the remainder), **Cobrar** enabled only when payments equal total + tip; consumo personal shows **Registrar cortesía**. Button **Imprimir cuenta** (calls `prebill`, so the customer can review the bill before paying). After charging, a confirmation with **Reimprimir recibo** (calls `receipt/reprint`); `/caja` also lists today's paid accounts with the same reprint button. Void button per line (dueño/admin) with confirm.
+- [ ] **Step 1:** Tests: split moving 1 of 3 cervezas calls `split` with `{moves:[{lineId, qty:1}]}`; charge screen for total 90000 shows tip 8333 and enables Cobrar only after payments sum 98333; consumo personal shows "Registrar cortesía"; "Imprimir cuenta" calls `prebill`; "Reimprimir recibo" on a paid account calls `receipt/reprint`.
 - [ ] **Step 2–4:** FAIL → implement → PASS.
 - [ ] **Step 5:** Commit `feat(client): split, move and caja screens`.
 
