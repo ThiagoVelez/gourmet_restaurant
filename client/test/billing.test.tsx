@@ -4,7 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SplitBill } from '../src/screens/SplitBill';
 import { Caja } from '../src/screens/Caja';
-import { ChargeAccount, parseAmount } from '../src/screens/ChargeAccount';
+import { ChargeAccount } from '../src/screens/ChargeAccount';
+import { parseAmount } from '../src/money';
 import { App } from '../src/App';
 
 const session = vi.hoisted(() => ({ role: 'admin' as 'admin' | 'dueno' | 'mesero' }));

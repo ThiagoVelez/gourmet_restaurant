@@ -8,6 +8,13 @@ import { SplitBill } from './screens/SplitBill';
 import { Caja } from './screens/Caja';
 import { Reservations } from './screens/Reservations';
 import { ChargeAccount } from './screens/ChargeAccount';
+import { AdminHome } from './screens/admin/AdminHome';
+import { MenuAdmin } from './screens/admin/MenuAdmin';
+import { TablesAdmin } from './screens/admin/TablesAdmin';
+import { PrintersAdmin } from './screens/admin/PrintersAdmin';
+import { UsersAdmin } from './screens/admin/UsersAdmin';
+import { ShiftAdmin } from './screens/admin/ShiftAdmin';
+import { DatosRestaurante } from './screens/admin/DatosRestaurante';
 
 /** Logged-in area: waiters need an open shift; dueño/admin always enter (they open it). */
 function RequireSession() {
@@ -20,7 +27,7 @@ function RequireSession() {
   return <Outlet />;
 }
 
-/** Caja is for dueño/admin only; waiters go back to the floor plan. */
+/** Caja and administration are for dueño/admin only; waiters go back to the floor plan. */
 function RequireAdmin() {
   const { user } = useSession();
   if (user?.role !== 'dueno' && user?.role !== 'admin') return <Navigate to="/mesas" replace />;
@@ -40,6 +47,13 @@ export function App() {
         <Route element={<RequireAdmin />}>
           <Route path="/caja" element={<Caja />} />
           <Route path="/caja/:accountId" element={<ChargeAccount />} />
+          <Route path="/admin" element={<AdminHome />} />
+          <Route path="/admin/menu" element={<MenuAdmin />} />
+          <Route path="/admin/mesas" element={<TablesAdmin />} />
+          <Route path="/admin/impresoras" element={<PrintersAdmin />} />
+          <Route path="/admin/usuarios" element={<UsersAdmin />} />
+          <Route path="/admin/turno" element={<ShiftAdmin />} />
+          <Route path="/admin/restaurante" element={<DatosRestaurante />} />
         </Route>
         <Route path="*" element={<Navigate to="/mesas" replace />} />
       </Route>

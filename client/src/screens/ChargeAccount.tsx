@@ -5,6 +5,7 @@ import { api, ApiError, NetworkError } from '../api';
 import { useRealtime } from '../realtime';
 import { useSession } from '../state/session';
 import type { FloorTable } from './FloorPlan';
+import { parseAmount } from '../money';
 
 interface Bill {
   lines: OrderLine[];
@@ -21,12 +22,6 @@ export const METHOD_LABELS: Record<PaymentMethod, string> = {
   tarjeta: 'Tarjeta',
   transferencia: 'Transferencia',
 };
-
-/** "45.000" or "45000" → 45000; anything else → 0. */
-export function parseAmount(text: string): number {
-  const digits = text.trim().replace(/\./g, '');
-  return /^\d+$/.test(digits) ? Number(digits) : 0;
-}
 
 /** Spanish message for a billing API error. `paid` is the sum sent, for PAGO_NO_CUADRA. */
 export function billingError(err: unknown, paid = 0): string {

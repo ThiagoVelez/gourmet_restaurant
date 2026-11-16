@@ -19,6 +19,8 @@ export class NetworkError extends Error {
 
 export const TOKEN_KEY = 'token';
 export const TIMEOUT_MS = 8000;
+/** Photos from a phone camera can be several MB. */
+export const UPLOAD_TIMEOUT_MS = 60000;
 
 let unauthorizedHandler: (() => void) | null = null;
 
@@ -35,20 +37,22 @@ export function getToken(): string | null {
   }
 }
 
+/** JSON request; a FormData body is sent as multipart (the browser sets the boundary). */
 export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
   const token = getToken();
   const headers: Record<string, string> = {};
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const form = body instanceof FormData;
+  if (body !== undefined && !form) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), form ? UPLOAD_TIMEOUT_MS : TIMEOUT_MS);
   let res: Response;
   try {
     res = await fetch(path, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : form ? body : JSON.stringify(body),
       signal: controller.signal,
     });
   } catch {
