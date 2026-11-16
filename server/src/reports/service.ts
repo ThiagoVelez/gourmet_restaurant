@@ -1,8 +1,7 @@
 import { lineTotal, sumTotals, type PaymentMethod } from '@resto/shared';
 import type { Db } from '../db/db';
 import { AppError } from '../http/errors';
-import { accountLines } from '../orders/service';
-import { toLocalWallClock } from '../reservations/time';
+import { accountLines, toLine, type LineRow } from '../orders/service';
 
 export interface SalesFilter {
   shiftId?: number;
@@ -35,7 +34,6 @@ export interface ShiftSummary extends SalesReport {
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const localDate = (iso: string) => toLocalWallClock(new Date(iso)).slice(0, 10);
 
 export function parseDate(v: unknown): string | undefined {
   if (v === undefined || v === '') return undefined;
@@ -45,57 +43,112 @@ export function parseDate(v: unknown): string | undefined {
   return v;
 }
 
-function inDateRange(iso: string, f: SalesFilter): boolean {
-  const d = localDate(iso);
-  return (!f.from || d >= f.from) && (!f.to || d <= f.to);
+const LOCAL_MIDNIGHT_UTC = 'T05:00:00.000Z'; // Colombia is UTC-5 all year (no DST).
+
+/** UTC ISO bounds [from, toExclusive) for Colombia local dates, comparable with stored ISO timestamps. */
+function isoRange(f: SalesFilter): { from?: string; toExclusive?: string } {
+  const out: { from?: string; toExclusive?: string } = {};
+  if (f.from) out.from = `${f.from}${LOCAL_MIDNIGHT_UTC}`;
+  if (f.to) {
+    const next = new Date(Date.parse(`${f.to}T00:00:00Z`) + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    out.toExclusive = `${next}${LOCAL_MIDNIGHT_UTC}`;
+  }
+  return out;
 }
 
-interface AccountRef {
-  id: number;
-  opened_by: number;
-  opened_at: string;
-  shift_id: number;
-  status: string;
+/**
+ * Paid accounts in the filter, attributed to their first payment's shift / date, as SQL + params.
+ * Zero-total accounts closed without payments have no payment row, so they are not sales.
+ */
+function paidAccountsSql(f: SalesFilter): { sql: string; params: unknown[] } {
+  const where = [
+    "a.status = 'pagada'",
+    'fp.id = (SELECT MIN(p2.id) FROM payments p2 WHERE p2.account_id = fp.account_id)',
+  ];
+  const params: unknown[] = [];
+  const r = isoRange(f);
+  if (f.shiftId !== undefined) (where.push('fp.shift_id = ?'), params.push(f.shiftId));
+  if (r.from) (where.push('fp.paid_at >= ?'), params.push(r.from));
+  if (r.toExclusive) (where.push('fp.paid_at < ?'), params.push(r.toExclusive));
+  if (f.waiterId !== undefined) (where.push('a.opened_by = ?'), params.push(f.waiterId));
+  return {
+    sql: `SELECT a.id, a.opened_by FROM payments fp JOIN accounts a ON a.id = fp.account_id WHERE ${where.join(' AND ')}`,
+    params,
+  };
 }
+
+/** Courtesy accounts have no payments: attributed to their own shift / opening date. */
+function courtesyAccountsSql(f: SalesFilter): { sql: string; params: unknown[] } {
+  const where = ["a.status = 'cortesia'"];
+  const params: unknown[] = [];
+  const r = isoRange(f);
+  if (f.shiftId !== undefined) (where.push('a.shift_id = ?'), params.push(f.shiftId));
+  if (r.from) (where.push('a.opened_at >= ?'), params.push(r.from));
+  if (r.toExclusive) (where.push('a.opened_at < ?'), params.push(r.toExclusive));
+  if (f.waiterId !== undefined) (where.push('a.opened_by = ?'), params.push(f.waiterId));
+  return { sql: `SELECT a.id FROM accounts a WHERE ${where.join(' AND ')}`, params };
+}
+
+type ReportLineRow = LineRow & { category: string | null };
 
 export function salesReport(db: Db, filter: SalesFilter): SalesReport {
+  const paid = paidAccountsSql(filter);
   const accounts = db
-    .prepare("SELECT id, opened_by, opened_at, shift_id, status FROM accounts WHERE status IN ('pagada', 'cortesia') ORDER BY id")
-    .all() as AccountRef[];
-  const paymentsOf = db.prepare('SELECT method, amount, tip, shift_id, paid_at FROM payments WHERE account_id = ? ORDER BY id');
-  const categoryOf = db.prepare(
-    `SELECT c.name FROM products p JOIN categories c ON c.id = p.category_id WHERE p.id = ?`,
-  );
-  const userNameOf = db.prepare('SELECT name FROM users WHERE id = ?');
+    .prepare(
+      `SELECT pa.id, pa.opened_by, COALESCE(u.name, '') AS waiter
+       FROM (${paid.sql}) pa LEFT JOIN users u ON u.id = pa.opened_by ORDER BY pa.id`,
+    )
+    .all(...paid.params) as { id: number; opened_by: number; waiter: string }[];
+  const payments = db
+    .prepare(
+      `SELECT account_id, method, amount, tip FROM payments
+       WHERE account_id IN (SELECT id FROM (${paid.sql})) ORDER BY id`,
+    )
+    .all(...paid.params) as { account_id: number; method: PaymentMethod; amount: number; tip: number }[];
+  const lineRows = db
+    .prepare(
+      `SELECT ol.*, c.name AS category FROM order_lines ol
+       LEFT JOIN products p ON p.id = ol.product_id LEFT JOIN categories c ON c.id = p.category_id
+       WHERE ol.voided = 0 AND ol.account_id IN (SELECT id FROM (${paid.sql}))
+       ORDER BY ol.account_id, ol.id`,
+    )
+    .all(...paid.params) as ReportLineRow[];
+  const courtesy = courtesyAccountsSql(filter);
+  const courtesyLines = db
+    .prepare(`SELECT * FROM order_lines WHERE account_id IN (SELECT id FROM (${courtesy.sql}))`)
+    .all(...courtesy.params) as LineRow[];
+  const courtesyCount = (
+    db.prepare(`SELECT COUNT(*) AS n FROM (${courtesy.sql})`).get(...courtesy.params) as { n: number }
+  ).n;
 
   const out: SalesReport = {
     total: 0, base: 0, tax: 0, tips: 0, accounts: 0, avgTicket: 0,
     byWaiter: [], byProduct: [], byCategory: [],
     byMethod: { efectivo: 0, tarjeta: 0, transferencia: 0 },
-    courtesy: { accounts: 0, total: 0 },
+    courtesy: { accounts: courtesyCount, total: sumTotals(courtesyLines.map(toLine)).total },
   };
+
+  const paysByAccount = new Map<number, typeof payments>();
+  for (const p of payments) {
+    const list = paysByAccount.get(p.account_id) ?? [];
+    list.push(p);
+    paysByAccount.set(p.account_id, list);
+  }
+  const linesByAccount = new Map<number, ReportLineRow[]>();
+  for (const l of lineRows) {
+    const list = linesByAccount.get(l.account_id) ?? [];
+    list.push(l);
+    linesByAccount.set(l.account_id, list);
+  }
+
   const waiters = new Map<number, SalesReport['byWaiter'][number]>();
   const products = new Map<string, { name: string; qty: number; total: number }>();
   const categories = new Map<string, number>();
-  const catCache = new Map<number, string>();
 
   for (const a of accounts) {
-    if (filter.waiterId !== undefined && a.opened_by !== filter.waiterId) continue;
-    if (a.status === 'cortesia') {
-      // Courtesy has no payments: attribute to the account's own shift / opening date.
-      if (filter.shiftId !== undefined && a.shift_id !== filter.shiftId) continue;
-      if (!inDateRange(a.opened_at, filter)) continue;
-      out.courtesy.accounts += 1;
-      out.courtesy.total += sumTotals(accountLines(db, a.id)).total;
-      continue;
-    }
-    const pays = paymentsOf.all(a.id) as { method: PaymentMethod; amount: number; tip: number; shift_id: number; paid_at: string }[];
-    // Zero-total accounts closed without payments are not sales.
-    if (pays.length === 0) continue;
-    if (filter.shiftId !== undefined && pays[0].shift_id !== filter.shiftId) continue;
-    if (!inDateRange(pays[0].paid_at, filter)) continue;
-
-    const lines = accountLines(db, a.id).filter((l) => !l.voided);
+    const pays = paysByAccount.get(a.id) ?? [];
+    const rows = linesByAccount.get(a.id) ?? [];
+    const lines = rows.map(toLine);
     const t = sumTotals(lines);
     const tip = pays.reduce((s, p) => s + p.tip, 0);
     out.total += t.total;
@@ -107,27 +160,22 @@ export function salesReport(db: Db, filter: SalesFilter): SalesReport {
 
     let w = waiters.get(a.opened_by);
     if (!w) {
-      const u = userNameOf.get(a.opened_by) as { name: string } | undefined;
-      w = { waiterId: a.opened_by, name: u?.name ?? '', total: 0, tips: 0, accounts: 0 };
+      w = { waiterId: a.opened_by, name: a.waiter, total: 0, tips: 0, accounts: 0 };
       waiters.set(a.opened_by, w);
     }
     w.total += t.total;
     w.tips += tip;
     w.accounts += 1;
 
-    for (const l of lines) {
+    lines.forEach((l, i) => {
       const lt = lineTotal(l);
       const p = products.get(l.name) ?? { name: l.name, qty: 0, total: 0 };
       p.qty += l.qty;
       p.total += lt;
       products.set(l.name, p);
-      let cat = catCache.get(l.productId);
-      if (cat === undefined) {
-        cat = (categoryOf.get(l.productId) as { name: string } | undefined)?.name ?? 'Sin categoría';
-        catCache.set(l.productId, cat);
-      }
+      const cat = rows[i].category ?? 'Sin categoría';
       categories.set(cat, (categories.get(cat) ?? 0) + lt);
-    }
+    });
   }
   out.avgTicket = out.accounts ? Math.round(out.total / out.accounts) : 0;
   out.byWaiter = [...waiters.values()].sort((x, y) => y.total - x.total);

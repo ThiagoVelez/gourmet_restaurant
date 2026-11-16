@@ -131,3 +131,10 @@ CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_order_lines_account ON order_lines(account_id);
+CREATE INDEX IF NOT EXISTS idx_payments_account ON payments(account_id);
+CREATE INDEX IF NOT EXISTS idx_payments_shift ON payments(shift_id);
+CREATE INDEX IF NOT EXISTS idx_payments_paid_at ON payments(paid_at);
+CREATE INDEX IF NOT EXISTS idx_accounts_status ON accounts(status);
+CREATE INDEX IF NOT EXISTS idx_accounts_table ON accounts(table_id);
+CREATE INDEX IF NOT EXISTS idx_print_jobs_status ON print_jobs(status);

@@ -1,8 +1,9 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { makeTestApp } from './helpers';
 import { decode } from '../src/printing/escpos';
 import { seedDefaultTables } from '../src/tables/service';
+import { salesReport } from '../src/reports/service';
 
 let cleanup: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -102,5 +103,85 @@ describe('reports', () => {
     expect(summary.pendingDomicilios).toEqual([{ name: 'DOM', total: 50000 }]);
     const jobs = t.db.prepare("SELECT target, payload FROM print_jobs WHERE target = 'bar' ORDER BY id").all() as { payload: Buffer }[];
     expect(decode(jobs[jobs.length - 1].payload)).toContain('CIERRE DE TURNO');
+  });
+
+  it('a report for one shift ignores other shifts\' accounts (sales and cortesías)', async () => {
+    const t = await setup();
+    const p = t.addProduct('Plato', 10000);
+    t.db.prepare("INSERT INTO tables (name, kind) VALUES ('CP', 'consumo_personal')").run();
+    const first = (t.db.prepare('SELECT id FROM shifts ORDER BY id DESC LIMIT 1').get() as { id: number }).id;
+    await t.charge(await t.send(t.w1, 'MESA 1', p), [{ method: 'efectivo', amount: 10000 }], 0);
+    await t.charge(await t.send(t.w1, 'CP', p, 3), [], 0);
+    expect((await t.admin.post('/api/shift/close')).statusCode).toBe(200);
+    expect((await t.admin.post('/api/shift/open', { cashBase: 0 })).statusCode).toBe(201);
+    const p2 = t.addProduct('Plato2', 20000);
+    await t.charge(await t.send(t.w2, 'MESA 2', p2), [{ method: 'tarjeta', amount: 22000 }], 2000);
+    await t.charge(await t.send(t.w2, 'CP', p2), [], 0);
+
+    const one = (await t.admin.get(`/api/reports/sales?shift=${first}`)).json();
+    expect(one.total).toBe(10000);
+    expect(one.accounts).toBe(1);
+    expect(one.tips).toBe(0);
+    expect(one.byMethod).toEqual({ efectivo: 10000, tarjeta: 0, transferencia: 0 });
+    expect(one.byWaiter.map((w: { waiterId: number }) => w.waiterId)).toEqual([t.w1.user.id]);
+    expect(one.courtesy).toEqual({ accounts: 1, total: 30000 });
+
+    const cur = (await t.admin.get('/api/reports/sales?shift=current')).json();
+    expect(cur.total).toBe(20000);
+    expect(cur.tips).toBe(2000);
+    expect(cur.byProduct).toEqual([{ name: 'Plato2', qty: 1, total: 20000 }]);
+    expect(cur.courtesy).toEqual({ accounts: 1, total: 20000 });
+
+    const all = (await t.admin.get('/api/reports/sales')).json();
+    expect(all.total).toBe(30000);
+    expect(all.courtesy).toEqual({ accounts: 2, total: 50000 });
+  });
+
+  it('schema has the indexes reports rely on', async () => {
+    const t = await setup();
+    const idx = (t.db.prepare("SELECT tbl_name, sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL").all() as {
+      tbl_name: string;
+      sql: string;
+    }[]).map((r) => `${r.tbl_name}(${/\(([^)]*)\)/.exec(r.sql)![1].trim()})`);
+    for (const want of [
+      'order_lines(account_id)',
+      'payments(account_id)',
+      'payments(shift_id)',
+      'payments(paid_at)',
+      'accounts(status)',
+      'accounts(table_id)',
+      'print_jobs(status)',
+    ]) {
+      expect(idx).toContain(want);
+    }
+  });
+
+  it('runs a constant number of queries regardless of the number of accounts (no N+1)', async () => {
+    const t = await setup();
+    const p = t.addProduct('Plato', 10000);
+    const countQueries = () => {
+      let n = 0;
+      const prepare = t.db.prepare.bind(t.db);
+      const spy = vi.spyOn(t.db, 'prepare').mockImplementation(((sql: string) => {
+        const st = prepare(sql);
+        for (const k of ['all', 'get', 'iterate'] as const) {
+          const orig = (st as any)[k].bind(st);
+          (st as any)[k] = (...a: unknown[]) => {
+            n += 1;
+            return orig(...a);
+          };
+        }
+        return st;
+      }) as never);
+      salesReport(t.db, { shiftId: 1 });
+      spy.mockRestore();
+      return n;
+    };
+    await t.charge(await t.send(t.w1, 'MESA 1', p), [{ method: 'efectivo', amount: 10000 }], 0);
+    const few = countQueries();
+    for (const m of ['MESA 2', 'MESA 3', 'MESA 4', 'MESA 5']) {
+      await t.charge(await t.send(t.w2, m, p), [{ method: 'efectivo', amount: 10000 }], 0);
+    }
+    expect(countQueries()).toBe(few);
   });
 });

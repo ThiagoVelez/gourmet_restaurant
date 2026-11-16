@@ -77,7 +77,7 @@ const toAccount = (r: AccountRow): Account => ({
   shiftId: r.shift_id,
 });
 
-const toLine = (r: LineRow): OrderLine => ({
+export const toLine = (r: LineRow): OrderLine => ({
   id: r.id,
   accountId: r.account_id,
   productId: r.product_id,
