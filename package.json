@@ -10,9 +10,11 @@
     "start": "npm run start -w server",
     "build": "npm run build -w client --if-present",
     "setup": "npm run setup -w server --",
-    "test": "npm test --workspaces --if-present"
+    "test": "npm test --workspaces --if-present",
+    "e2e": "playwright test -c e2e/playwright.config.ts"
   },
   "devDependencies": {
+    "@playwright/test": "1.63.0",
     "typescript": "^5.6.0",
     "vitest": "^2.1.0"
   }
