@@ -1,5 +1,8 @@
 import type { Db } from '../db/db';
 import { AppError } from '../http/errors';
+import { shiftSummary, type ShiftSummary } from '../reports/service';
+import { enqueuePrint } from '../printing/queue';
+import { renderShiftSummary } from '../printing/tickets';
 
 export interface Shift {
   id: number;
@@ -43,23 +46,49 @@ export function openShift(db: Db, userId: number, cashBase: number, now: Date): 
   return toShift(db.prepare('SELECT * FROM shifts WHERE id = ?').get(res.lastInsertRowid) as ShiftRow);
 }
 
-export function closeShift(db: Db, userId: number, now: Date): { shift: Shift } {
-  const shift = currentShift(db);
-  if (!shift) throw new AppError(409, 'TURNO_CERRADO');
-  const open = db
-    .prepare(
-      `SELECT DISTINCT t.name FROM accounts a JOIN tables t ON t.id = a.table_id
-       WHERE a.status IN ('abierta', 'precuenta') AND t.kind <> 'domicilio_por_pagar'
-       ORDER BY t.name`,
-    )
-    .all() as Array<{ name: string }>;
-  if (open.length > 0) {
-    throw new AppError(409, 'MESAS_ABIERTAS', { tables: open.map((r) => r.name) });
-  }
-  db.prepare('UPDATE shifts SET closed_at = ?, closed_by = ? WHERE id = ?').run(
-    now.toISOString(),
-    userId,
-    shift.id,
-  );
-  return { shift: toShift(db.prepare('SELECT * FROM shifts WHERE id = ?').get(shift.id) as ShiftRow) };
+function userName(db: Db, id: number): string {
+  return (db.prepare('SELECT name FROM users WHERE id = ?').get(id) as { name: string } | undefined)?.name ?? '';
+}
+
+export function closeShift(db: Db, userId: number, now: Date): { shift: Shift; summary: ShiftSummary } {
+  return db.transaction(() => {
+    const shift = currentShift(db);
+    if (!shift) throw new AppError(409, 'TURNO_CERRADO');
+    const open = db
+      .prepare(
+        `SELECT DISTINCT t.name FROM accounts a JOIN tables t ON t.id = a.table_id
+         WHERE a.status IN ('abierta', 'precuenta') AND t.kind <> 'domicilio_por_pagar'
+         ORDER BY t.name`,
+      )
+      .all() as Array<{ name: string }>;
+    if (open.length > 0) {
+      throw new AppError(409, 'MESAS_ABIERTAS', { tables: open.map((r) => r.name) });
+    }
+    db.prepare('UPDATE shifts SET closed_at = ?, closed_by = ? WHERE id = ?').run(now.toISOString(), userId, shift.id);
+    const summary = shiftSummary(db, shift.id);
+    enqueuePrint(
+      db,
+      'bar',
+      renderShiftSummary({
+        openedAt: new Date(shift.openedAt),
+        closedAt: now,
+        openedBy: userName(db, shift.openedBy),
+        totalSales: summary.total,
+        totalTips: summary.tips,
+        byMethod: (Object.keys(summary.byMethod) as (keyof typeof summary.byMethod)[]).map((m) => ({
+          method: m,
+          amount: summary.byMethod[m],
+        })),
+        byWaiter: summary.byWaiter.map((w) => ({ waiter: w.name, sales: w.total, tips: w.tips })),
+        cashBase: summary.cashBase,
+        expectedCash: summary.expectedCash,
+        pendingDomicilios: summary.pendingDomicilios,
+      }),
+      now,
+    );
+    return {
+      shift: toShift(db.prepare('SELECT * FROM shifts WHERE id = ?').get(shift.id) as ShiftRow),
+      summary,
+    };
+  })();
 }

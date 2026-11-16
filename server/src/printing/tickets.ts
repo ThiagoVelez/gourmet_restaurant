@@ -111,6 +111,9 @@ export interface ShiftSummaryInput {
   totalTips: number;
   byMethod: { method: string; amount: number }[];
   byWaiter: { waiter: string; sales: number; tips: number }[];
+  cashBase?: number;
+  expectedCash?: number;
+  pendingDomicilios?: { name: string; total: number }[];
 }
 
 export function renderShiftSummary(s: ShiftSummaryInput): Buffer {
@@ -131,6 +134,16 @@ export function renderShiftSummary(s: ShiftSummaryInput): Buffer {
       t.text(twoCol('  Ventas', formatCOP(w.sales)));
       t.text(twoCol('  Propinas', formatCOP(w.tips)));
     }
+  }
+  if (s.expectedCash !== undefined) {
+    t.rule();
+    t.text(twoCol('Base de caja', formatCOP(s.cashBase ?? 0)));
+    t.bold(twoCol('Efectivo esperado', formatCOP(s.expectedCash)));
+  }
+  if (s.pendingDomicilios?.length) {
+    t.rule();
+    t.text('Domicilios por cobrar');
+    for (const d of s.pendingDomicilios) t.text(twoCol(`  ${d.name}`, formatCOP(d.total)));
   }
   return t.build();
 }
