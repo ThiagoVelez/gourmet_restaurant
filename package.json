@@ -1,7 +1,7 @@
 {
   "name": "gourmet-restaurant",
   "private": true,
-  "workspaces": ["shared"],
+  "workspaces": ["shared", "server"],
   "scripts": {
     "test": "npm test --workspaces --if-present"
   },
