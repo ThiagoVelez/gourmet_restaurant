@@ -1,3 +1,6 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { buildApp } from '../src/app';
 import type { Role } from '@resto/shared';
 import { openDb } from '../src/db/db';
@@ -16,12 +19,13 @@ export async function makeTestApp(opts: { now?: Date } = {}) {
     },
   };
   const db = openDb(':memory:');
+  const photosDir = mkdtempSync(join(tmpdir(), 'resto-photos-'));
   const driver: PlaceholderDriver = { sent: [] };
   const app = await buildApp({
     db,
     now: () => current,
     printerDriver: driver,
-    photosDir: '',
+    photosDir,
   });
   let seq = 0;
   async function as(role: Role) {
@@ -48,5 +52,5 @@ export async function makeTestApp(opts: { now?: Date } = {}) {
       del: (url: string) => call('DELETE', url),
     };
   }
-  return { app, db, clock, driver, as };
+  return { app, db, clock, driver, photosDir, as };
 }
