@@ -18,7 +18,7 @@ export interface ComandaInput {
 export function renderComanda(c: ComandaInput): Buffer {
   const t = new TicketBuilder();
   t.center(c.kind === 'anulacion' ? '*** ANULACION ***' : 'PEDIDO');
-  t.big(`MESA ${c.table}`);
+  t.big(c.table);
   if (c.account) t.text(`Cuenta: ${c.account}`);
   t.text(twoCol(c.waiter, hhmm(c.at)));
   t.rule();
@@ -61,7 +61,7 @@ const METHOD_LABEL: Record<string, string> = {
 function billBody(t: TicketBuilder, b: BillInput, title: string): void {
   t.center(title);
   if (b.copy) t.center('COPIA');
-  t.big(`MESA ${b.tableName}`);
+  t.big(b.tableName);
   if (b.accountName) t.text(`Cuenta: ${b.accountName}`);
   t.text(twoCol(b.waiter, ymdhm(b.at)));
   t.rule();

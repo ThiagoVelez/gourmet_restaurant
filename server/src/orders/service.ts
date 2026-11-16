@@ -123,9 +123,6 @@ export function parseSendInput(body: unknown): SendInput {
   };
 }
 
-/** Table name as printed after the "MESA " prefix the tickets add. */
-const ticketTableName = (name: string) => name.replace(/^mesa\s+/i, '');
-
 function userName(db: Db, id: number): string {
   const row = db.prepare('SELECT name FROM users WHERE id = ?').get(id) as { name: string } | undefined;
   return row?.name ?? '';
@@ -259,7 +256,7 @@ export function sendOrder(
     for (const [target, items] of byTarget) {
       const payload = renderComanda({
         kind: 'pedido',
-        table: ticketTableName(table.name),
+        table: table.name,
         account: table.multiple ? account.name : null,
         waiter: user.name,
         at: now,
@@ -292,7 +289,7 @@ export function voidLine(db: Db, lineId: number, user: AuthUser, now: Date): Ord
       line.target,
       renderComanda({
         kind: 'anulacion',
-        table: ticketTableName(table.name),
+        table: table.name,
         account: table.multiple ? account.name : null,
         waiter: user.name,
         at: now,
@@ -338,7 +335,7 @@ export function prebill(db: Db, accountId: number, now: Date): AccountDetail {
       db,
       'bar',
       renderPrebill({
-        tableName: ticketTableName(table.name),
+        tableName: table.name,
         accountName: table.multiple ? account.name : null,
         waiter: userName(db, account.opened_by),
         at: now,

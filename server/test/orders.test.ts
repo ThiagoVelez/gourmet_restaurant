@@ -194,6 +194,21 @@ describe('POST /api/orders/send', () => {
     expect(t.accountCount()).toBe(2);
   });
 
+  it('prints table names as stored', async () => {
+    const t = await setup();
+    const mesero = await t.as('mesero');
+    await mesero.post('/api/orders/send', {
+      requestId: randomUUID(),
+      tableId: t.tableId('Domicilio'),
+      accountName: 'Calle 10',
+      lines: [t.line(t.churrasco)],
+    });
+    const text = t.jobs()[0].text;
+    expect(text).toContain('Domicilio');
+    expect(text).toContain('Cuenta: Calle 10');
+    expect(text).not.toContain('MESA Domicilio');
+  });
+
   it('accountId must be open on that table', async () => {
     const t = await setup();
     const mesero = await t.as('mesero');

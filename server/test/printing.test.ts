@@ -19,7 +19,7 @@ const at = new Date('2026-01-01T19:05:00');
 describe('renderComanda', () => {
   const buf = renderComanda({
     kind: 'pedido',
-    table: '5',
+    table: 'MESA 5',
     account: null,
     waiter: 'Ana',
     at,
@@ -32,6 +32,7 @@ describe('renderComanda', () => {
   it('contains key lines', () => {
     expect(txt).toContain('PEDIDO');
     expect(txt).toContain('MESA 5');
+    expect(txt).not.toContain('MESA MESA');
     expect(txt).toContain('Ana');
     expect(txt).toContain('19:05');
     expect(txt).toContain('2 x Churrasco');
