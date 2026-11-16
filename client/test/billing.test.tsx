@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SplitBill } from '../src/screens/SplitBill';
 import { Caja } from '../src/screens/Caja';
 import { ChargeAccount } from '../src/screens/ChargeAccount';
-import { parseAmount } from '../src/money';
+import { isAmount, parseAmount } from '../src/money';
 import { App } from '../src/App';
 
 const session = vi.hoisted(() => ({ role: 'admin' as 'admin' | 'dueno' | 'mesero' }));
@@ -286,6 +286,32 @@ describe('ChargeAccount', () => {
     expect(parseAmount('45000')).toBe(45000);
     expect(parseAmount('')).toBe(0);
     expect(parseAmount('4a')).toBe(0);
+  });
+
+  it('dots are only accepted as proper thousands groups', () => {
+    for (const ok of ['0', '8333', '45.000', '1.234.567', '999.000']) expect(isAmount(ok)).toBe(true);
+    for (const bad of ['8.5', '8,333', '45.00', '.500', '1..000', '1.0000', '12.34.567', '4a', '', ' ']) {
+      expect(isAmount(bad)).toBe(false);
+    }
+    expect(parseAmount('8.5')).toBe(0);
+    expect(parseAmount('8,333')).toBe(0);
+    expect(parseAmount('1.234.567')).toBe(1234567);
+  });
+
+  it('invalid tip shows "Propina inválida" and disables Cobrar; empty tip means 0', async () => {
+    const u = user();
+    setup('/caja/10');
+    const tip = (await screen.findByLabelText('Propina')) as HTMLInputElement;
+    await waitFor(() => expect(tip.value).toBe('8333'));
+    await u.clear(tip);
+    await u.type(tip, '8.5');
+    await u.type(screen.getByLabelText('Monto 1'), '90000');
+    const cobrar = screen.getByRole('button', { name: 'Cobrar' }) as HTMLButtonElement;
+    expect(screen.getByText('Propina inválida')).toBeTruthy();
+    expect(cobrar.disabled).toBe(true);
+    await u.clear(tip);
+    expect(screen.queryByText('Propina inválida')).toBeNull();
+    expect(cobrar.disabled).toBe(false);
   });
 });
 

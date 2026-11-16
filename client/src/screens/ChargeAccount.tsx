@@ -5,7 +5,7 @@ import { api, ApiError, NetworkError } from '../api';
 import { useRealtime } from '../realtime';
 import { useSession } from '../state/session';
 import type { FloorTable } from './FloorPlan';
-import { METHOD_LABELS, parseAmount } from '../money';
+import { isAmount, METHOD_LABELS, parseAmount } from '../money';
 
 interface Bill {
   lines: OrderLine[];
@@ -73,11 +73,12 @@ export function ChargeAccount() {
   const table = floor?.find((t) => t.id === account?.tableId);
   const cortesia = table?.kind === 'consumo_personal';
   const total = bill?.totals.total ?? 0;
+  const tipInvalid = (tipText ?? '').trim() !== '' && !isAmount(tipText ?? '');
   const tip = parseAmount(tipText ?? '');
   const due = total + tip;
   const amounts = rows.map((r) => parseAmount(r.amount));
   const paid = amounts.reduce((s, a) => s + a, 0);
-  const canCharge = !!bill && !busy && rows.length > 0 && amounts.every((a) => a > 0) && paid === due;
+  const canCharge = !!bill && !busy && !tipInvalid && rows.length > 0 && amounts.every((a) => a > 0) && paid === due;
 
   const setRow = (i: number, patch: Partial<PaymentRow>) =>
     setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -260,6 +261,7 @@ export function ChargeAccount() {
               0 %
             </button>
           </div>
+          {tipInvalid && <p className="error">Propina inválida</p>}
           <div className="sent-line total">
             <span>Total a pagar</span>
             <span>{formatCOP(due)}</span>
