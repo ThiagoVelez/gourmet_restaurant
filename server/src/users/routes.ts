@@ -3,6 +3,7 @@ import type { Role } from '@resto/shared';
 import { AppError } from '../http/errors';
 import { authenticate, requireRole } from '../http/auth';
 import { createSession, generatePin, hashSecret, verifySecret, type UserRow } from './service';
+import { LoginThrottle } from './throttle';
 
 const ROLES: Role[] = ['dueno', 'admin', 'mesero'];
 
@@ -35,6 +36,7 @@ const publicUser = (u: UserRow) => ({
 export async function registerUserRoutes(app: FastifyInstance): Promise<void> {
   const db = app.deps.db;
   const adminOnly = [authenticate, requireRole('dueno', 'admin')];
+  const throttle = new LoginThrottle(app.deps.now);
 
   app.get('/api/login/waiters', async () =>
     db.prepare("SELECT id, name FROM users WHERE role = 'mesero' AND active = 1 ORDER BY name").all(),
@@ -42,20 +44,27 @@ export async function registerUserRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/api/login', async (req) => {
     const body = (req.body ?? {}) as LoginBody;
+    const pinLogin = typeof body.userId === 'number' && typeof body.pin === 'string';
+    const waiterId = pinLogin ? (body.userId as number) : undefined;
+    if (throttle.blocked(req.ip, waiterId)) throw new AppError(429, 'DEMASIADOS_INTENTOS');
     let user: (UserRow & { pin_hash: string | null; password_hash: string | null }) | undefined;
     let ok = false;
-    if (typeof body.userId === 'number' && typeof body.pin === 'string') {
+    if (pinLogin) {
       user = db
         .prepare("SELECT * FROM users WHERE id = ? AND role = 'mesero' AND active = 1")
         .get(body.userId) as typeof user;
-      ok = !!user && verifySecret(body.pin, user.pin_hash);
+      ok = !!user && (await verifySecret(body.pin as string, user.pin_hash));
     } else if (typeof body.username === 'string' && typeof body.password === 'string') {
       user = db
         .prepare("SELECT * FROM users WHERE username = ? AND role IN ('dueno','admin') AND active = 1")
         .get(body.username) as typeof user;
-      ok = !!user && verifySecret(body.password, user.password_hash);
+      ok = !!user && (await verifySecret(body.password, user.password_hash));
     }
-    if (!user || !ok) throw new AppError(401, 'CREDENCIALES');
+    if (!user || !ok) {
+      throttle.failure(req.ip, waiterId);
+      throw new AppError(401, 'CREDENCIALES');
+    }
+    throttle.success(user.id);
     const token = createSession(db, user.id, app.deps.now());
     return { token, user: { id: user.id, name: user.name, role: user.role } };
   });
@@ -82,10 +91,9 @@ export async function registerUserRoutes(app: FastifyInstance): Promise<void> {
     if (body.role !== 'mesero' && req.user!.role !== 'dueno') throw new AppError(403, 'SIN_PERMISO');
 
     if (body.role === 'mesero') {
-      const pin = generatePin(db);
-      const res = db
-        .prepare("INSERT INTO users (name, role, pin_hash) VALUES (?, 'mesero', ?)")
-        .run(name, hashSecret(pin));
+      const pin = await generatePin(db);
+      const pinHash = await hashSecret(pin);
+      const res = db.prepare("INSERT INTO users (name, role, pin_hash) VALUES (?, 'mesero', ?)").run(name, pinHash);
       return reply.status(201).send({ id: Number(res.lastInsertRowid), name, role: 'mesero', active: true, pin });
     }
 
@@ -93,12 +101,13 @@ export async function registerUserRoutes(app: FastifyInstance): Promise<void> {
     if (!username || typeof body.password !== 'string' || !body.password) {
       throw new AppError(400, 'DATOS_INVALIDOS');
     }
+    const passwordHash = await hashSecret(body.password);
     if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(username)) {
       throw new AppError(409, 'USUARIO_EXISTE');
     }
     const res = db
       .prepare('INSERT INTO users (name, role, username, password_hash) VALUES (?, ?, ?, ?)')
-      .run(name, body.role, username, hashSecret(body.password));
+      .run(name, body.role, username, passwordHash);
     return reply
       .status(201)
       .send({ id: Number(res.lastInsertRowid), name, role: body.role, username, active: true });
@@ -125,10 +134,11 @@ export async function registerUserRoutes(app: FastifyInstance): Promise<void> {
       throw new AppError(400, 'DATOS_INVALIDOS');
     }
     const active = body.active === undefined ? user.active : body.active ? 1 : 0;
+    const passwordHash = body.password !== undefined ? await hashSecret(body.password) : null;
     db.transaction(() => {
       db.prepare('UPDATE users SET name = ?, active = ? WHERE id = ?').run(name, active, user.id);
-      if (body.password !== undefined) {
-        db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashSecret(body.password), user.id);
+      if (passwordHash !== null) {
+        db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, user.id);
       }
       if (!active || body.password !== undefined) db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
     })();
@@ -138,8 +148,9 @@ export async function registerUserRoutes(app: FastifyInstance): Promise<void> {
   app.post('/api/users/:id/reset-pin', { preHandler: adminOnly }, async (req) => {
     const user = loadManageable(req, (req.params as { id: string }).id);
     if (user.role !== 'mesero') throw new AppError(400, 'DATOS_INVALIDOS');
-    const pin = generatePin(db);
-    db.prepare('UPDATE users SET pin_hash = ? WHERE id = ?').run(hashSecret(pin), user.id);
+    const pin = await generatePin(db);
+    const pinHash = await hashSecret(pin);
+    db.prepare('UPDATE users SET pin_hash = ? WHERE id = ?').run(pinHash, user.id);
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
     return { pin };
   });

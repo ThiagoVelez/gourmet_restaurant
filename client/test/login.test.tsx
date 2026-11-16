@@ -58,4 +58,25 @@ describe('Login', () => {
     const call = fetchMock.mock.calls.find(([url]) => url === '/api/login')! as unknown as [string, RequestInit];
     expect(JSON.parse(call[1].body as string)).toEqual({ username: 'dueno', password: 'secreto' });
   });
+
+  it('429 DEMASIADOS_INTENTOS shows "Demasiados intentos. Espera unos minutos." on PIN and password logins', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/api/restaurant') return json(200, { name: 'Gourmet', logoUrl: null });
+      if (url === '/api/login/waiters') return json(200, [{ id: 3, name: 'Ana' }]);
+      if (url === '/api/login') return json(429, { error: 'DEMASIADOS_INTENTOS' });
+      return json(404, { error: 'NO_ENCONTRADO' });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    render(<Login />);
+    await user.click(await screen.findByRole('button', { name: 'Ana' }));
+    for (const d of ['1', '2', '3', '4']) await user.click(screen.getByRole('button', { name: d }));
+    expect(await screen.findByText('Demasiados intentos. Espera unos minutos.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'volver' }));
+    await user.click(screen.getByRole('button', { name: 'Administrador' }));
+    await user.type(screen.getByLabelText('Usuario'), 'dueno');
+    await user.type(screen.getByLabelText('Contraseña'), 'secreto');
+    await user.click(screen.getByRole('button', { name: 'Entrar' }));
+    expect(await screen.findByText('Demasiados intentos. Espera unos minutos.')).toBeTruthy();
+  });
 });

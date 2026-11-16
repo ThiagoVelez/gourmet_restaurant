@@ -208,7 +208,7 @@ describe('printer routes', () => {
     await owner.put('/api/printers', { target: 'bar', name: 'Bar', host: '10.0.0.2' });
     const w = db
       .prepare("INSERT INTO users (name, role, pin_hash) VALUES ('Luisa','mesero',?)")
-      .run(hashSecret('1234'));
+      .run(await hashSecret('1234'));
     const id = Number(w.lastInsertRowid);
     expect((await owner.post(`/api/users/${id}/print-pin`, { pin: '12' })).json().error).toBe('PIN_INVALIDO');
     expect((await owner.post('/api/users/9999/print-pin', { pin: '1234' })).json().error).toBe('USUARIO_NO_ENCONTRADO');

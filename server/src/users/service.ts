@@ -1,19 +1,23 @@
-import { randomBytes, randomInt as cryptoRandomInt, scryptSync, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomInt as cryptoRandomInt, scrypt, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
 import type { Role } from '@resto/shared';
 import type { Db } from '../db/db';
 
-export function hashSecret(secret: string): string {
+// Async so a login (or a PIN uniqueness check) never blocks the event loop.
+const scryptAsync = promisify(scrypt) as (secret: string, salt: Buffer, keylen: number) => Promise<Buffer>;
+
+export async function hashSecret(secret: string): Promise<string> {
   const salt = randomBytes(16);
-  const hash = scryptSync(secret, salt, 32);
+  const hash = await scryptAsync(secret, salt, 32);
   return `${salt.toString('hex')}:${hash.toString('hex')}`;
 }
 
-export function verifySecret(secret: string, stored: string | null): boolean {
+export async function verifySecret(secret: string, stored: string | null): Promise<boolean> {
   if (!stored) return false;
   const [saltHex, hashHex] = stored.split(':');
   if (!saltHex || !hashHex) return false;
   const expected = Buffer.from(hashHex, 'hex');
-  const actual = scryptSync(secret, Buffer.from(saltHex, 'hex'), expected.length);
+  const actual = await scryptAsync(secret, Buffer.from(saltHex, 'hex'), expected.length);
   return timingSafeEqual(actual, expected);
 }
 
@@ -28,7 +32,7 @@ export function isTrivialPin(pin: string): boolean {
 
 type RandomInt = (min: number, max: number) => number;
 
-export function generatePin(db: Db, randomInt: RandomInt = cryptoRandomInt): string {
+export async function generatePin(db: Db, randomInt: RandomInt = cryptoRandomInt): Promise<string> {
   const hashes = (
     db.prepare("SELECT pin_hash FROM users WHERE role = 'mesero' AND active = 1 AND pin_hash IS NOT NULL").all() as {
       pin_hash: string;
@@ -37,7 +41,8 @@ export function generatePin(db: Db, randomInt: RandomInt = cryptoRandomInt): str
   for (let i = 0; i < 10000; i++) {
     const pin = String(randomInt(0, 10000)).padStart(4, '0');
     if (isTrivialPin(pin)) continue;
-    if (hashes.some((h) => verifySecret(pin, h))) continue;
+    const used = await Promise.all(hashes.map((h) => verifySecret(pin, h)));
+    if (used.some(Boolean)) continue;
     return pin;
   }
   throw new Error('No hay PINs disponibles');
@@ -61,18 +66,23 @@ export function createSession(db: Db, userId: number, now: Date): string {
   return token;
 }
 
-export function createOwner(
+export async function createOwner(
   db: Db,
   input: { name: string; username: string; password: string },
-): number {
+): Promise<number> {
   if (!input.name?.trim() || !input.username?.trim() || !input.password) {
     throw new Error('Nombre, usuario y contraseña son obligatorios');
   }
   if (db.prepare("SELECT 1 FROM users WHERE role = 'dueno'").get()) {
     throw new Error('Ya existe un dueño');
   }
+  const passwordHash = await hashSecret(input.password);
+  // Re-check after the await: nothing else may have created the owner meanwhile.
+  if (db.prepare("SELECT 1 FROM users WHERE role = 'dueno'").get()) {
+    throw new Error('Ya existe un dueño');
+  }
   const res = db
     .prepare("INSERT INTO users (name, role, username, password_hash) VALUES (?, 'dueno', ?, ?)")
-    .run(input.name.trim(), input.username.trim(), hashSecret(input.password));
+    .run(input.name.trim(), input.username.trim(), passwordHash);
   return Number(res.lastInsertRowid);
 }

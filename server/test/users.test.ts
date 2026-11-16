@@ -43,14 +43,14 @@ describe('users and login', () => {
 
   it('username/password login only for dueno/admin; PIN login only for mesero', async () => {
     const t = await setup();
-    createOwner(t.db, { name: 'Ana', username: 'ana', password: 'secreto' });
+    await createOwner(t.db, { name: 'Ana', username: 'ana', password: 'secreto' });
     const ok = await login(t, { username: 'ana', password: 'secreto' });
     expect(ok.statusCode).toBe(200);
     expect(ok.json().user.role).toBe('dueno');
     expect((await login(t, { username: 'ana', password: 'otra' })).statusCode).toBe(401);
     const admin = await t.as('admin');
     const w = (await admin.post('/api/users', { name: 'Luis', role: 'mesero' })).json();
-    t.db.prepare('UPDATE users SET username = ?, password_hash = ? WHERE id = ?').run('luis', hashSecret('pw'), w.id);
+    t.db.prepare('UPDATE users SET username = ?, password_hash = ? WHERE id = ?').run('luis', await hashSecret('pw'), w.id);
     expect((await login(t, { username: 'luis', password: 'pw' })).statusCode).toBe(401);
     expect((await login(t, { userId: 1, pin: '0000' })).statusCode).toBe(401);
   });
@@ -172,26 +172,99 @@ describe('generatePin', () => {
     let i = 0;
     return () => vals[i++];
   };
-  it('skips trivial PINs', () => {
+  it('skips trivial PINs', async () => {
     const db = openDb(':memory:');
-    expect(generatePin(db, seq(1234, 1111, 4821))).toBe('4821');
+    expect(await generatePin(db, seq(1234, 1111, 4821))).toBe('4821');
   });
-  it('skips PINs already used by active waiters', () => {
+  it('skips PINs already used by active waiters', async () => {
     const db = openDb(':memory:');
-    db.prepare("INSERT INTO users (name, role, pin_hash) VALUES ('A','mesero',?)").run(hashSecret('4821'));
-    expect(generatePin(db, seq(4821, 7305))).toBe('7305');
+    db.prepare("INSERT INTO users (name, role, pin_hash) VALUES ('A','mesero',?)").run(await hashSecret('4821'));
+    expect(await generatePin(db, seq(4821, 7305))).toBe('7305');
   });
-  it('pads with leading zeros', () => {
+  it('pads with leading zeros', async () => {
     const db = openDb(':memory:');
-    expect(generatePin(db, seq(42))).toBe('0042');
+    expect(await generatePin(db, seq(42))).toBe('0042');
   });
 });
 
 describe('createOwner', () => {
-  it('creates the first dueno and refuses a second', () => {
+  it('creates the first dueno and refuses a second', async () => {
     const db = openDb(':memory:');
-    const id = createOwner(db, { name: 'Ana', username: 'ana', password: 'x' });
+    const id = await createOwner(db, { name: 'Ana', username: 'ana', password: 'x' });
     expect(id).toBeGreaterThan(0);
-    expect(() => createOwner(db, { name: 'B', username: 'b', password: 'y' })).toThrow(/dueño/);
+    await expect(createOwner(db, { name: 'B', username: 'b', password: 'y' })).rejects.toThrow(/dueño/);
+  });
+});
+
+describe('login throttling', () => {
+  const T0 = new Date('2026-01-01T12:00:00-05:00');
+  const after = (ms: number) => new Date(T0.getTime() + ms);
+  const MIN = 60_000;
+
+  async function withWaiters() {
+    const t = await makeTestApp({ now: T0 });
+    cleanup.push(() => t.app.close());
+    const admin = await t.as('admin');
+    const a = (await admin.post('/api/users', { name: 'Ana', role: 'mesero' })).json() as { id: number; pin: string };
+    const b = (await admin.post('/api/users', { name: 'Luis', role: 'mesero' })).json() as { id: number; pin: string };
+    const wrong = (pin: string) => (pin === '9999' ? '9998' : '9999');
+    return { ...t, a, b, wrong };
+  }
+
+  it('locks a waiter for 5 minutes after 5 consecutive wrong PINs', async () => {
+    const t = await withWaiters();
+    for (let i = 0; i < 5; i++) expect((await login(t, { userId: t.a.id, pin: t.wrong(t.a.pin) })).statusCode).toBe(401);
+    const locked = await login(t, { userId: t.a.id, pin: t.a.pin });
+    expect(locked.statusCode).toBe(429);
+    expect(locked.json()).toEqual({ error: 'DEMASIADOS_INTENTOS' });
+    // Other waiters are not affected.
+    expect((await login(t, { userId: t.b.id, pin: t.b.pin })).statusCode).toBe(200);
+    t.clock.set(after(4 * MIN));
+    expect((await login(t, { userId: t.a.id, pin: t.a.pin })).statusCode).toBe(429);
+    t.clock.set(after(5 * MIN + 1000));
+    expect((await login(t, { userId: t.a.id, pin: t.a.pin })).statusCode).toBe(200);
+  });
+
+  it('a successful login resets the consecutive failure count', async () => {
+    const t = await withWaiters();
+    for (let i = 0; i < 4; i++) await login(t, { userId: t.a.id, pin: t.wrong(t.a.pin) });
+    expect((await login(t, { userId: t.a.id, pin: t.a.pin })).statusCode).toBe(200);
+    for (let i = 0; i < 4; i++) {
+      expect((await login(t, { userId: t.a.id, pin: t.wrong(t.a.pin) })).statusCode).toBe(401);
+    }
+    expect((await login(t, { userId: t.a.id, pin: t.a.pin })).statusCode).toBe(200);
+  });
+
+  it('limits failures per IP (20 in 5 minutes), whatever the account', async () => {
+    const t = await withWaiters();
+    await createOwner(t.db, { name: 'Dueño', username: 'dueno', password: 'secreto' });
+    for (let i = 0; i < 20; i++) {
+      expect((await login(t, { username: `nadie${i}`, password: 'x' })).statusCode).toBe(401);
+    }
+    const res = await login(t, { username: 'dueno', password: 'secreto' });
+    expect(res.statusCode).toBe(429);
+    expect(res.json()).toEqual({ error: 'DEMASIADOS_INTENTOS' });
+    const other = await t.app.inject({
+      method: 'POST',
+      url: '/api/login',
+      remoteAddress: '192.168.1.50',
+      payload: { username: 'dueno', password: 'secreto' },
+    });
+    expect(other.statusCode).toBe(200);
+    t.clock.set(after(5 * MIN + 1000));
+    expect((await login(t, { username: 'dueno', password: 'secreto' })).statusCode).toBe(200);
+  });
+});
+
+describe('async hashing', () => {
+  it('hashSecret and verifySecret are asynchronous', async () => {
+    const { verifySecret } = await import('../src/users/service');
+    const h = hashSecret('1234') as unknown;
+    expect(h).toBeInstanceOf(Promise);
+    const stored = await (h as Promise<string>);
+    const ok = verifySecret('1234', stored) as unknown;
+    expect(ok).toBeInstanceOf(Promise);
+    expect(await ok).toBe(true);
+    expect(await verifySecret('4321', stored)).toBe(false);
   });
 });

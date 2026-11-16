@@ -26,11 +26,11 @@ async function main(): Promise<void> {
   mkdirSync(photosDir, { recursive: true });
   const db = openDb(join(dataDir, 'restaurante.sqlite'));
 
-  createOwner(db, { name: 'Dueño', username: 'dueno', password: 'clave1234' });
+  await createOwner(db, { name: 'Dueño', username: 'dueno', password: 'clave1234' });
   db.prepare("INSERT INTO users (name, role, username, password_hash) VALUES ('Caja', 'admin', 'caja', ?)").run(
-    hashSecret('clave1234'),
+    await hashSecret('clave1234'),
   );
-  db.prepare("INSERT INTO users (name, role, pin_hash) VALUES ('Ana', 'mesero', ?)").run(hashSecret(WAITER_PIN));
+  db.prepare("INSERT INTO users (name, role, pin_hash) VALUES ('Ana', 'mesero', ?)").run(await hashSecret(WAITER_PIN));
   seedDefaultTables(db);
 
   const category = db.prepare('INSERT INTO categories (name, sort, target) VALUES (?, ?, ?)');

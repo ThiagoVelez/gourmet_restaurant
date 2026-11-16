@@ -8,7 +8,7 @@ import { defaultDataDir } from '../config';
 
 export { createOwner };
 
-function main(): void {
+async function main(): Promise<void> {
   const { values } = parseArgs({
     options: { name: { type: 'string' }, username: { type: 'string' }, password: { type: 'string' } },
   });
@@ -20,7 +20,7 @@ function main(): void {
   mkdirSync(dir, { recursive: true });
   const db = openDb(`${dir}/restaurante.sqlite`);
   try {
-    createOwner(db, { name: values.name, username: values.username, password: values.password });
+    await createOwner(db, { name: values.name, username: values.username, password: values.password });
     seedDefaultTables(db);
     console.log(`Dueño "${values.name}" creado.`);
   } catch (e) {
@@ -31,4 +31,4 @@ function main(): void {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main();
+if (process.argv[1] === fileURLToPath(import.meta.url)) void main();

@@ -16,6 +16,7 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
 function errorMessage(err: unknown, wrongCreds: string): string {
   if (err instanceof ApiError && err.status === 401) return wrongCreds;
+  if (err instanceof ApiError && err.code === 'DEMASIADOS_INTENTOS') return 'Demasiados intentos. Espera unos minutos.';
   if (err instanceof ApiError) return 'No se pudo iniciar sesión';
   return 'Sin conexión con el servidor';
 }
