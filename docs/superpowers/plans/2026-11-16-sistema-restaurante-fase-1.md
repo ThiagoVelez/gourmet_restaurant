@@ -459,6 +459,7 @@ Order lines copy `name`, `unit_price`, `tax_kind`, `target` and modifier names/p
   - Mesas: edit mode with drag-and-drop on the grid → `PUT /api/tables/layout`; add/rename/delete; flags múltiple and tipo.
   - Impresoras: Cocina and Bar/Caja host+port, "Imprimir prueba", live status.
   - Usuarios: list; **Registrar mesero** asks only the name, then shows the assigned PIN in large digits once ("Entrégale este PIN a Santiago: 4821") with **Imprimir** (calls `print-pin`); **Nuevo PIN** per waiter (confirm, then same display); create admin (dueño only); deactivate.
+  - Datos del restaurante (Task 21 endpoints): nombre, NIT, dirección, teléfono, pie de recibo, logo upload with preview of how the ticket header will look.
   - Turno: **Abrir turno** with base de caja; **Cerrar turno** shows `MESAS_ABIERTAS` list if rejected, otherwise the summary; QR code with the server URL for waiters' phones.
 - [ ] **Step 1:** Tests: creating a product posts `price` as integer from input "45.000"; registering waiter "Santiago" posts `{name:'Santiago', role:'mesero'}` and displays the returned PIN `4821`; close shift 409 lists "MESA 5"; mesero navigating to `/admin` is redirected to `/mesas`.
 - [ ] **Step 2–4:** FAIL → implement → PASS.
@@ -500,3 +501,22 @@ Order lines copy `name`, `unit_price`, `tax_kind`, `target` and modifier names/p
 - [ ] **Step 2:** Run → FAIL until wiring issues are fixed; fix them in the owning task's files.
 - [ ] **Step 3:** Run → PASS.
 - [ ] **Step 4:** Commit `test: end-to-end service flow`.
+
+---
+
+### Task 21: Restaurant data (name, NIT, logo) on tickets — execute right after Task 12
+
+**Files:**
+- Create: `server/src/settings/service.ts`, `server/src/settings/routes.ts`, `server/test/settings.test.ts`
+- Modify: `server/src/db/schema.sql` (add `settings(key PK, value)`), `server/src/printing/tickets.ts` (header), callers of `renderPrebill` / `renderReceipt` / `renderShiftSummary`
+
+**Interfaces:**
+- Produces:
+  - `getRestaurantInfo(db): RestaurantInfo` with `RestaurantInfo = { name: string; nit: string; address: string; phone: string; footer: string; logoUrl: string | null }` (defaults: name `"Mi Restaurante"`, others `""`, footer `"¡Gracias por su visita!"`).
+  - `GET /api/restaurant` (no auth — the login screen shows name and logo) → `RestaurantInfo`.
+  - `PUT /api/restaurant` (dueño/admin) partial update; name non-empty and ≤ 60 chars, other fields ≤ 120 chars (`400 DATOS_INVALIDOS`). Broadcast `menu`.
+  - `POST /api/restaurant/logo` multipart `logo` → stored as `${photosDir}/logo.png` (fit 512×512) and a print version `logo-print.bin`: `sharp` resize to width ≤ 384 px, grayscale, threshold 128, packed into ESC/POS raster `GS v 0` bytes. `400 IMAGEN_INVALIDA` on non-image.
+  - `ticketHeader(db): Buffer` — logo raster (if any), then centered bold name, `NIT <nit>` (if set), address, phone. Prebill, receipt and shift summary tickets start with it; receipt and prebill end with `footer`. Comandas do **not** include it (kitchen doesn't need it).
+- [ ] **Step 1:** Tests: defaults returned before any update; mesero PUT → 403; admin PUT `{name:'La Brasa', nit:'900.123.456-7'}` then a prebill ticket (decoded cp858) contains `La Brasa` and `NIT 900.123.456-7` and the footer; a comanda does not contain `La Brasa`; uploading a 600×300 PNG produces a raster whose header bytes are `1D 76 30 00` and width bytes encode 48 (384/8); name of 61 chars → 400.
+- [ ] **Step 2–4:** FAIL → implement → PASS.
+- [ ] **Step 5:** Commit `feat(server): restaurant data and ticket header`.
