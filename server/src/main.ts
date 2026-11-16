@@ -7,6 +7,8 @@ import { openDb } from './db/db';
 import { TcpDriver } from './printing/tcpDriver';
 import { backupNow } from './system/backup';
 import { registerClient } from './system/client';
+import { acquireInstanceLock, InstanceLockedError } from './system/instanceLock';
+import { listenWithFallback, PortInUseError } from './system/listen';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -16,6 +18,9 @@ async function main(): Promise<void> {
   const backupsDir = join(dataDir, 'backups');
   mkdirSync(photosDir, { recursive: true });
   mkdirSync(backupsDir, { recursive: true });
+  // One server per database: a second one would print every comanda again.
+  const lock = acquireInstanceLock(dataDir);
+  process.on('exit', () => lock.release());
 
   const db = openDb(join(dataDir, 'restaurante.sqlite'));
   const app = await buildApp({ db, now: () => new Date(), printerDriver: new TcpDriver(), photosDir });
@@ -25,15 +30,9 @@ async function main(): Promise<void> {
     console.warn(`Aviso: no existe ${distDir}. Ejecute "npm run build" para generar la interfaz.`);
   }
 
-  const wanted = Number(process.env.PORT ?? 80);
-  try {
-    await app.listen({ host: '0.0.0.0', port: wanted });
-  } catch (e) {
-    const code = (e as NodeJS.ErrnoException).code;
-    if (process.env.PORT || wanted !== 80 || (code !== 'EACCES' && code !== 'EADDRINUSE')) throw e;
-    console.warn(`No se pudo usar el puerto 80 (${code}); usando 8080.`);
-    await app.listen({ host: '0.0.0.0', port: 8080 });
-  }
+  await listenWithFallback((port) => app.listen({ host: '0.0.0.0', port }).then(() => undefined), process.env, (m) =>
+    console.warn(m),
+  );
   console.log('Restaurante en marcha:', app.server.address());
   app.printWorker.start();
 
@@ -50,6 +49,7 @@ async function main(): Promise<void> {
     app.printWorker.stop();
     await app.close();
     db.close();
+    lock.release();
     process.exit(0);
   };
   process.on('SIGINT', shutdown);
@@ -57,6 +57,7 @@ async function main(): Promise<void> {
 }
 
 main().catch((e) => {
-  console.error(e);
+  if (e instanceof InstanceLockedError || e instanceof PortInUseError) console.error(e.message);
+  else console.error(e);
   process.exit(1);
 });

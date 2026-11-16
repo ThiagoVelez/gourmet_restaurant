@@ -23,7 +23,11 @@ Funciona solo en la red local del restaurante: no necesita internet.
 
 ## Que arranque solo con el computador (Windows)
 
-Abra PowerShell **como Administrador** en la carpeta del proyecto y ejecute:
+**Antes**, apague el sistema que encendió a mano con `npm start` (cierre esa ventana de PowerShell).
+Solo puede haber un sistema encendido a la vez: si ya hay uno, el nuevo se niega a arrancar con el mensaje
+"Ya hay un servidor del restaurante corriendo".
+
+Luego abra PowerShell **como Administrador** en la carpeta del proyecto y ejecute:
 
 ```
 powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
@@ -58,4 +62,6 @@ Para estar tranquilo, copie esa carpeta de vez en cuando a una memoria USB.
 
 ## Si el puerto 80 está ocupado
 
-El sistema intenta usar el puerto 80 y, si no puede, usa el 8080 (en ese caso la dirección termina en `:8080`).
+El sistema intenta usar el puerto 80 y, si Windows no le da permiso, usa el 8080 (en ese caso la dirección termina
+en `:8080`). Si el puerto 80 ya lo está usando otro programa (por ejemplo, otro sistema del restaurante ya encendido),
+no arranca y muestra un mensaje: cierre el otro programa y vuelva a intentar.

@@ -140,7 +140,9 @@ describe('print queue resilience', () => {
     const { app, db, driver } = await makeTestApp();
     db.prepare("INSERT INTO printers (name, target, host, port) VALUES ('Cocina','cocina','10.0.0.1',9100)").run();
     const id = enqueuePrint(db, 'cocina', Buffer.from('a'));
-    db.exec("CREATE TRIGGER block_done BEFORE UPDATE ON print_jobs BEGIN SELECT RAISE(ABORT, 'boom'); END");
+    db.exec(
+      "CREATE TRIGGER block_done BEFORE UPDATE ON print_jobs WHEN NEW.status = 'impreso' BEGIN SELECT RAISE(ABORT, 'boom'); END",
+    );
     await app.printWorker.tick();
     expect(driver.sent).toHaveLength(1);
     expect(app.printWorker.printerStatus().cocina).toBe('ok');
@@ -227,5 +229,64 @@ describe('TcpDriver', () => {
     const port = (tmp.address() as net.AddressInfo).port;
     await new Promise<void>((r) => tmp.close(() => r()));
     await expect(new TcpDriver().send('127.0.0.1', port, Buffer.from('x'))).rejects.toThrow();
+  });
+});
+
+describe('print queue atomic claims', () => {
+  async function setup() {
+    const ctx = await makeTestApp();
+    ctx.db.prepare("INSERT INTO printers (name, target, host, port) VALUES ('Cocina','cocina','10.0.0.1',9100)").run();
+    return ctx;
+  }
+  const status = (db: any, id: number) => (db.prepare('SELECT status FROM print_jobs WHERE id = ?').get(id) as any).status;
+
+  it('two workers on the same DB print each job exactly once', async () => {
+    const { app, db, driver } = await setup();
+    const other = createPrintWorker({ db, now: () => new Date(), printerDriver: driver }, { broadcast() {} });
+    const ids = [enqueuePrint(db, 'cocina', Buffer.from('1')), enqueuePrint(db, 'cocina', Buffer.from('2'))];
+    await Promise.all([app.printWorker.tick(), other.tick()]);
+    await Promise.all([app.printWorker.tick(), other.tick()]);
+    expect(driver.sent.map((s) => s.data.toString()).sort()).toEqual(['1', '2']);
+    for (const id of ids) expect(status(db, id)).toBe('impreso');
+  });
+
+  it('marks the job enviando while sending and skips jobs another worker claimed', async () => {
+    const { app, db, driver } = await setup();
+    const id = enqueuePrint(db, 'cocina', Buffer.from('a'));
+    const seen: string[] = [];
+    const orig = driver.send.bind(driver);
+    driver.send = async (h, p, d) => {
+      seen.push(status(db, id));
+      return orig(h, p, d);
+    };
+    await app.printWorker.tick();
+    expect(seen).toEqual(['enviando']);
+    const claimed = enqueuePrint(db, 'cocina', Buffer.from('b'));
+    db.prepare("UPDATE print_jobs SET status = 'enviando' WHERE id = ?").run(claimed);
+    await app.printWorker.tick();
+    expect(driver.sent).toHaveLength(1);
+  });
+
+  it('send failure puts the job back to pendiente with attempts+1', async () => {
+    const { app, db, driver } = await setup();
+    driver.failFor('10.0.0.1');
+    const id = enqueuePrint(db, 'cocina', Buffer.from('a'));
+    await app.printWorker.tick();
+    expect(db.prepare('SELECT status, attempts FROM print_jobs WHERE id = ?').get(id)).toEqual({
+      status: 'pendiente',
+      attempts: 1,
+    });
+  });
+
+  it('start() resets jobs left enviando by a crash', async () => {
+    const { db, driver } = await setup();
+    const id = enqueuePrint(db, 'cocina', Buffer.from('a'));
+    db.prepare("UPDATE print_jobs SET status = 'enviando' WHERE id = ?").run(id);
+    const w = createPrintWorker({ db, now: () => new Date(), printerDriver: driver }, { broadcast() {} }, { intervalMs: 60_000 });
+    w.start();
+    w.stop();
+    expect(status(db, id)).toBe('pendiente');
+    await w.tick();
+    expect(status(db, id)).toBe('impreso');
   });
 });

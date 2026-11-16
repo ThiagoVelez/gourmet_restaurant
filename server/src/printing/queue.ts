@@ -29,6 +29,11 @@ export function enqueuePrint(db: Db, target: PrinterTarget, payload: Buffer, now
   return Number(res.lastInsertRowid);
 }
 
+/** Jobs left 'enviando' by a crash go back to the queue (at-least-once printing). */
+export function resetInFlightJobs(db: Db): number {
+  return db.prepare("UPDATE print_jobs SET status = 'pendiente' WHERE status = 'enviando'").run().changes;
+}
+
 export function createPrintWorker(
   deps: PrintDeps,
   hub: Pick<Hub, 'broadcast'>,
@@ -52,11 +57,25 @@ export function createPrintWorker(
     return out;
   };
 
+  const markPrinted = (id: number): void => {
+    try {
+      db.prepare("UPDATE print_jobs SET status = 'impreso', printed_at = ? WHERE id = ?").run(
+        deps.now().toISOString(),
+        id,
+      );
+      sentNotMarked.delete(id);
+    } catch (err) {
+      log('print: could not mark job as printed', err);
+    }
+  };
+
   async function tick(): Promise<void> {
     if (running) return;
     running = true;
     try {
       const before = JSON.stringify(printerStatus());
+      // Already sent, only the 'impreso' update is missing: retry it, never re-send.
+      for (const id of [...sentNotMarked]) markPrinted(id);
       const blocked = new Set<string>();
       const jobs = db
         .prepare("SELECT id, target, payload FROM print_jobs WHERE status = 'pendiente' ORDER BY id")
@@ -70,27 +89,28 @@ export function createPrintWorker(
           blocked.add(job.target);
           continue;
         }
-        if (!sentNotMarked.has(job.id)) {
-          try {
-            await deps.printerDriver.send(printer.host, printer.port, job.payload);
-          } catch {
-            db.prepare('UPDATE print_jobs SET attempts = attempts + 1 WHERE id = ?').run(job.id);
-            failed.add(job.target);
-            blocked.add(job.target);
-            continue;
-          }
-          failed.delete(job.target);
-          sentNotMarked.add(job.id);
-        }
+        // Atomic claim: another worker/instance on the same DB may have taken it already.
+        const claimed = db
+          .prepare("UPDATE print_jobs SET status = 'enviando' WHERE id = ? AND status = 'pendiente'")
+          .run(job.id);
+        if (claimed.changes !== 1) continue;
         try {
-          db.prepare("UPDATE print_jobs SET status = 'impreso', printed_at = ? WHERE id = ?").run(
-            deps.now().toISOString(),
-            job.id,
-          );
-          sentNotMarked.delete(job.id);
-        } catch (err) {
-          log('print: could not mark job as printed', err);
+          await deps.printerDriver.send(printer.host, printer.port, job.payload);
+        } catch {
+          try {
+            db.prepare("UPDATE print_jobs SET status = 'pendiente', attempts = attempts + 1 WHERE id = ?").run(
+              job.id,
+            );
+          } catch (err) {
+            log('print: could not release failed job', err);
+          }
+          failed.add(job.target);
+          blocked.add(job.target);
+          continue;
         }
+        failed.delete(job.target);
+        sentNotMarked.add(job.id);
+        markPrinted(job.id);
       }
       if (JSON.stringify(printerStatus()) !== before) hub.broadcast('printers');
     } finally {
@@ -101,6 +121,11 @@ export function createPrintWorker(
   return {
     start() {
       if (timer) return;
+      try {
+        resetInFlightJobs(db);
+      } catch (err) {
+        log('print: could not reset in-flight jobs', err);
+      }
       timer = setInterval(() => {
         tick().catch((err) => log('print: tick failed', err));
       }, intervalMs);
