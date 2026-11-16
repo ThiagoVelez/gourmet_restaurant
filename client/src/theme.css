@@ -1,0 +1,74 @@
+:root {
+  --table-libre: #9e9e9e;
+  --table-ocupada: #2e7d32;
+  --table-reservada: #f9a825;
+  --table-precuenta: #1565c0;
+
+  --bg: #f5f5f5;
+  --surface: #ffffff;
+  --text: #212121;
+  --muted: #616161;
+  --primary: #1565c0;
+  --danger: #c62828;
+  --border: #d0d0d0;
+
+  --touch-min: 48px;
+  --key-size: 64px;
+  --radius: 10px;
+
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  font-size: 16px;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-tap-highlight-color: transparent;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; background: var(--bg); }
+h1 { font-size: 1.5rem; margin: 0.5rem 0; }
+h2 { font-size: 1.25rem; margin: 0.5rem 0; }
+
+button, input, select, textarea { font: inherit; }
+button, input, select { min-height: var(--touch-min); }
+
+.screen { max-width: 640px; margin: 0 auto; padding: 16px; }
+.centered { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 80vh; text-align: center; gap: 16px; }
+.muted { color: var(--muted); }
+.error { color: var(--danger); min-height: 1.5em; margin: 8px 0; font-weight: 600; }
+
+.btn {
+  min-height: var(--touch-min);
+  min-width: var(--touch-min);
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+.btn:active { filter: brightness(0.9); }
+.btn:disabled { opacity: 0.6; }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.link-btn { min-height: var(--touch-min); background: none; border: none; color: var(--primary); text-decoration: underline; font-size: 1rem; cursor: pointer; margin-top: 16px; }
+
+.topbar { display: flex; align-items: center; gap: 12px; }
+.topbar h1 { flex: 1; }
+
+.login { text-align: center; }
+.login-header { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-bottom: 16px; }
+.login-logo { max-height: 96px; max-width: 200px; object-fit: contain; }
+.waiter-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+.waiter-btn { min-height: 72px; font-size: 1.2rem; font-weight: 600; }
+
+.pinpad { display: flex; flex-direction: column; align-items: center; }
+.pin-dots { display: flex; gap: 16px; margin: 12px 0; }
+.dot { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--text); }
+.dot.filled { background: var(--text); }
+.keypad { display: grid; grid-template-columns: repeat(3, var(--key-size)); gap: 12px; }
+.key { width: var(--key-size); height: var(--key-size); min-height: 56px; min-width: 56px; padding: 0; font-size: 1.5rem; }
+.key:nth-last-child(1), .key:nth-last-child(3) { font-size: 1rem; }
+
+.admin-form { display: flex; flex-direction: column; gap: 12px; max-width: 360px; margin: 0 auto; text-align: left; }
+.admin-form label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
+.admin-form input { padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius); }
