@@ -15,6 +15,9 @@ const json = (body: unknown, status = 200) =>
 const tables = [
   { id: 5, name: 'Mesa 5', x: 0, y: 0, multiple: false, kind: 'normal', active: true, state: 'libre', total: 0, accounts: [], reservation: null },
   { id: 6, name: 'Mesa 6', x: 1, y: 0, multiple: false, kind: 'normal', active: true, state: 'libre', total: 0, accounts: [], reservation: null },
+  { id: 7, name: 'Barra', x: 2, y: 0, multiple: true, kind: 'normal', active: true, state: 'libre', total: 0, accounts: [], reservation: null },
+  { id: 8, name: 'Consumo personal', x: 3, y: 0, multiple: false, kind: 'consumo_personal', active: true, state: 'libre', total: 0, accounts: [], reservation: null },
+  { id: 9, name: 'Domicilio', x: 4, y: 0, multiple: true, kind: 'domicilio_por_pagar', active: true, state: 'libre', total: 0, accounts: [], reservation: null },
 ];
 const mk = (id: number, startsAt: string, status = 'activa') => ({
   id, name: 'Laura', phone: '3001112222', people: 4, tableId: 5, startsAt, note: '', status,
@@ -65,6 +68,14 @@ describe('Reservations', () => {
     const cell = await screen.findByRole('button', { name: /20 de noviembre/ });
     expect(within(cell).getByText('2')).toBeTruthy();
     expect(screen.getByText('Noviembre 2026')).toBeTruthy();
+  });
+
+  it('the table list only offers single normal tables', async () => {
+    renderIt();
+    await userEvent.click(await screen.findByRole('button', { name: '+ Nueva reserva' }));
+    const select = screen.getByLabelText('Mesa') as HTMLSelectElement;
+    await waitFor(() => expect(select.options.length).toBeGreaterThan(1));
+    expect([...select.options].map((o) => o.textContent)).toEqual(['Elige una mesa', 'Mesa 5', 'Mesa 6']);
   });
 
   async function fill() {

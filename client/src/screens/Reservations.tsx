@@ -53,7 +53,7 @@ export function Reservations() {
   useEffect(load, [load]);
   useRealtime(['reservations'], load);
   useEffect(() => {
-    api<FloorTable[]>('GET', '/api/floor').then((t) => setTables(t.filter((x) => x.active)), () => {});
+    api<FloorTable[]>('GET', '/api/floor').then((t) => setTables(t.filter((x) => x.active && !x.multiple && x.kind === 'normal')), () => {});
   }, []);
 
   const arrived = async (r: ReservationRow) => {
