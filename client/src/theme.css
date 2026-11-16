@@ -72,3 +72,24 @@ button, input, select { min-height: var(--touch-min); }
 .admin-form { display: flex; flex-direction: column; gap: 12px; max-width: 360px; margin: 0 auto; text-align: left; }
 .admin-form label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
 .admin-form input { padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius); }
+
+.floor-header { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 8px 16px; }
+.menu { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; }
+.menu a { min-height: var(--touch-min); display: flex; align-items: center; color: var(--text); text-decoration: none; font-size: 1.1rem; }
+.banner.danger { background: var(--danger); color: #fff; padding: 12px; border-radius: var(--radius); margin-top: 8px; font-weight: 600; }
+.badge { display: inline-block; margin: 8px 8px 0 0; padding: 6px 12px; border-radius: 999px; font-weight: 600; }
+.badge.offline { background: var(--danger); color: #fff; }
+.badge.pending { background: var(--table-reservada); color: #000; }
+.floor-scroll { overflow-x: auto; padding: 8px 16px 16px; }
+.floor-grid { display: grid; gap: 8px; min-width: min-content; }
+.tile { min-width: 72px; min-height: 72px; border: none; border-radius: var(--radius); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px; cursor: pointer; }
+.tile-name { font-weight: 700; font-size: 1.1rem; }
+.tile-res.small { font-size: 0.75rem; }
+.estado-libre { background: var(--table-libre); }
+.estado-ocupada { background: var(--table-ocupada); }
+.estado-reservada { background: var(--table-reservada); color: #000; }
+.estado-precuenta { background: var(--table-precuenta); }
+.sheet-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.4); display: flex; align-items: flex-end; z-index: 10; }
+.sheet { background: var(--surface); width: 100%; max-height: 80vh; overflow-y: auto; padding: 16px; border-radius: var(--radius) var(--radius) 0 0; display: flex; flex-direction: column; gap: 12px; }
+.sheet label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
+.sheet input { padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius); }

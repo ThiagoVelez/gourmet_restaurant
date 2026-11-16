@@ -2,7 +2,8 @@ import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { useSession } from './state/session';
 import { Login } from './screens/Login';
 import { WaitingShift } from './screens/WaitingShift';
-import { Mesas } from './screens/Mesas';
+import { FloorPlan } from './screens/FloorPlan';
+import { OrderScreen } from './screens/OrderScreen';
 
 /** Logged-in area: waiters need an open shift; dueño/admin always enter (they open it). */
 function RequireSession() {
@@ -21,7 +22,8 @@ export function App() {
     <Routes>
       <Route path="/login" element={user ? <Navigate to="/mesas" replace /> : <Login />} />
       <Route element={<RequireSession />}>
-        <Route path="/mesas" element={<Mesas />} />
+        <Route path="/mesas" element={<FloorPlan />} />
+        <Route path="/mesas/:id" element={<OrderScreen />} />
         <Route path="*" element={<Navigate to="/mesas" replace />} />
       </Route>
     </Routes>
