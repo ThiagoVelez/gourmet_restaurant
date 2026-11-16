@@ -38,7 +38,6 @@ describe('Login', () => {
     expect(loginCalls).toHaveLength(2);
     expect(JSON.parse(loginCalls[0][1]!.body as string)).toEqual({ userId: 3, pin: '9999' });
     expect(JSON.parse(loginCalls[1][1]!.body as string)).toEqual({ userId: 3, pin: '1234' });
-    vi.unstubAllGlobals();
   });
 
   it('the "Administrador" link opens the username/password form', async () => {
@@ -58,6 +57,5 @@ describe('Login', () => {
     expect(await screen.findByText('Usuario o contraseña incorrectos')).toBeTruthy();
     const call = fetchMock.mock.calls.find(([url]) => url === '/api/login')! as unknown as [string, RequestInit];
     expect(JSON.parse(call[1].body as string)).toEqual({ username: 'dueno', password: 'secreto' });
-    vi.unstubAllGlobals();
   });
 });

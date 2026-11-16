@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SendRequest } from '@resto/shared';
 import { ApiError, NetworkError } from '../src/api';
-import { createOutbox } from '../src/outbox';
+import { createOutbox, OUTBOX_CORRUPT_KEY, OUTBOX_KEY, OutboxStorageError } from '../src/outbox';
 
 const req = (n: number): SendRequest => ({
   requestId: `00000000-0000-4000-8000-00000000000${n}`,
@@ -24,9 +24,13 @@ function memoryStorage(): Storage {
   };
 }
 
-const setup = (send: (r: SendRequest) => Promise<unknown>, storage = memoryStorage()) => {
+const setup = (
+  send: (r: SendRequest) => Promise<unknown>,
+  storage = memoryStorage(),
+  canSend?: () => boolean,
+) => {
   const onRejected = vi.fn();
-  const outbox = createOutbox({ storage, send, onRejected, now: () => 1000 });
+  const outbox = createOutbox({ storage, send, onRejected, now: () => 1000, canSend });
   return { outbox, onRejected, storage };
 };
 
@@ -115,6 +119,79 @@ describe('outbox', () => {
     const second = await import('../src/outbox');
     expect(second.outbox.pending()).toEqual([req(4)]);
     expect(second.outbox).not.toBe(first.outbox);
-    vi.unstubAllGlobals();
+  });
+
+  it('does not send anything while there is no session', async () => {
+    const send = vi.fn<(r: SendRequest) => Promise<unknown>>().mockResolvedValue({});
+    const { outbox } = setup(send, memoryStorage(), () => false);
+    outbox.enqueue(req(1));
+    outbox.enqueue(req(2));
+    await outbox.flush();
+    expect(send).not.toHaveBeenCalled();
+    expect(outbox.pending()).toEqual([req(1), req(2)]);
+  });
+
+  it('a 401 stops the flush without removing anything; the next flush drains the queue', async () => {
+    const send = vi
+      .fn<(r: SendRequest) => Promise<unknown>>()
+      .mockRejectedValueOnce(new ApiError(401, 'NO_AUTENTICADO'))
+      .mockResolvedValue({});
+    let allowed = false;
+    const { outbox, onRejected } = setup(send, memoryStorage(), () => allowed);
+    outbox.enqueue(req(1));
+    outbox.enqueue(req(2));
+    await outbox.flush(); // no session yet: nothing sent
+    allowed = true;
+    await outbox.flush();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(outbox.pending()).toEqual([req(1), req(2)]);
+    expect(onRejected).not.toHaveBeenCalled();
+    await outbox.flush();
+    expect(send.mock.calls.map((c) => c[0].requestId)).toEqual([req(1), req(1), req(2)].map((r) => r.requestId));
+    expect(outbox.pending()).toEqual([]);
+  });
+
+  it('enqueue throws OutboxStorageError when the order cannot be persisted', () => {
+    const storage = memoryStorage();
+    storage.setItem = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+    const send = vi.fn<(r: SendRequest) => Promise<unknown>>().mockResolvedValue({});
+    const { outbox } = setup(send, storage);
+    expect(() => outbox.enqueue(req(1))).toThrow(OutboxStorageError);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('moves an unreadable stored value aside (appending) instead of destroying it', async () => {
+    const storage = memoryStorage();
+    storage.setItem(OUTBOX_CORRUPT_KEY, 'older');
+    storage.setItem(OUTBOX_KEY, '{not json');
+    const send = vi.fn<(r: SendRequest) => Promise<unknown>>().mockRejectedValue(new NetworkError());
+    const { outbox } = setup(send, storage);
+    expect(outbox.pending()).toEqual([]);
+    outbox.enqueue(req(1));
+    await outbox.flush();
+    expect(storage.getItem(OUTBOX_CORRUPT_KEY)).toBe('older\n{not json');
+    expect(outbox.pending()).toEqual([req(1)]);
+  });
+
+  it('a throwing onRejected does not break the queue', async () => {
+    const send = vi
+      .fn<(r: SendRequest) => Promise<unknown>>()
+      .mockRejectedValueOnce(new ApiError(409, 'TURNO_CERRADO'))
+      .mockResolvedValue({});
+    const outbox = createOutbox({
+      storage: memoryStorage(),
+      send,
+      onRejected: () => {
+        throw new Error('boom');
+      },
+      now: () => 0,
+    });
+    outbox.enqueue(req(1));
+    outbox.enqueue(req(2));
+    await outbox.flush();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(outbox.pending()).toEqual([]);
   });
 });
