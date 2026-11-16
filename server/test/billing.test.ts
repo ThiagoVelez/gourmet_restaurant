@@ -235,6 +235,30 @@ describe('POST /api/accounts/:id/charge', () => {
     expect(t.payments(accountId)).toHaveLength(0);
   });
 
+  it('zero-total account closes with no payments; shift can then close', async () => {
+    const t = await setup();
+    const { accountId, lineIds } = await t.send('MESA 6', [t.line(t.churrasco), t.line(t.cerveza)]);
+    for (const id of lineIds) expect((await t.admin.post(`/api/lines/${id}/void`)).statusCode).toBe(200);
+    const jobsBefore = t.jobs().length;
+    const res = await t.admin.post(`/api/accounts/${accountId}/charge`, { payments: [], tip: 0 });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ receiptJobId: null });
+    expect(t.account(accountId).status).toBe('pagada');
+    expect(t.payments(accountId)).toHaveLength(0);
+    expect(t.jobs()).toHaveLength(jobsBefore);
+    expect(t.stateOf('MESA 6')).toBe('libre');
+    expect((await t.admin.post('/api/shift/close')).statusCode).toBe(200);
+  });
+
+  it('account with a non-zero total still rejects empty payments', async () => {
+    const t = await setup();
+    const { accountId } = await t.send('MESA 6', [t.line(t.churrasco)]);
+    const res = await t.admin.post(`/api/accounts/${accountId}/charge`, { payments: [], tip: 0 });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe('DATOS_INVALIDOS');
+    expect(t.account(accountId).status).toBe('abierta');
+  });
+
   it('mesero → 403', async () => {
     const t = await setup();
     const { accountId } = await t.send('MESA 1', [t.line(t.churrasco, 2)]);

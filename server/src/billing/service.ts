@@ -169,8 +169,13 @@ export function chargeAccount(
       db.prepare("UPDATE accounts SET status = 'cortesia' WHERE id = ?").run(account.id);
       return { receiptJobId: null };
     }
-    if (input.payments.length === 0) throw new AppError(400, 'DATOS_INVALIDOS');
     const expected = sumTotals(liveLines(db, account.id)).total + input.tip;
+    if (input.payments.length === 0) {
+      if (expected !== 0) throw new AppError(400, 'DATOS_INVALIDOS');
+      // Everything was voided: close the account without payments or receipt.
+      db.prepare("UPDATE accounts SET status = 'pagada' WHERE id = ?").run(account.id);
+      return { receiptJobId: null };
+    }
     const paid = input.payments.reduce((s, p) => s + p.amount, 0);
     if (paid !== expected) throw new AppError(400, 'PAGO_NO_CUADRA', { expected });
     const shift = currentShift(db);
