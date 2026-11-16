@@ -1,0 +1,147 @@
+import { describe, it, expect, afterEach } from 'vitest';
+import { makeTestApp } from './helpers';
+import { openDb } from '../src/db/db';
+import { createOwner, generatePin, hashSecret } from '../src/users/service';
+
+let cleanup: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  for (const c of cleanup.reverse()) await c();
+  cleanup = [];
+});
+
+async function setup() {
+  const t = await makeTestApp();
+  cleanup.push(() => t.app.close());
+  return t;
+}
+const login = (t: Awaited<ReturnType<typeof setup>>, body: object) =>
+  t.app.inject({ method: 'POST', url: '/api/login', payload: body });
+
+describe('users and login', () => {
+  it('admin creates a waiter, who logs in with the PIN', async () => {
+    const t = await setup();
+    const admin = await t.as('admin');
+    const res = await admin.post('/api/users', { name: 'Santiago', role: 'mesero' });
+    expect(res.statusCode).toBe(201);
+    const { id, pin } = res.json();
+    expect(pin).toMatch(/^\d{4}$/);
+
+    const waiters = await t.app.inject({ method: 'GET', url: '/api/login/waiters' });
+    expect(waiters.json()).toContainEqual({ id, name: 'Santiago' });
+
+    const ok = await login(t, { userId: id, pin });
+    expect(ok.statusCode).toBe(200);
+    const { token, user } = ok.json();
+    expect(user).toEqual({ id, name: 'Santiago', role: 'mesero' });
+    const me = await t.app.inject({ method: 'GET', url: '/api/me', headers: { authorization: `Bearer ${token}` } });
+    expect(me.json()).toEqual(user);
+
+    const bad = await login(t, { userId: id, pin: pin === '4821' ? '4822' : '4821' });
+    expect(bad.statusCode).toBe(401);
+    expect(bad.json()).toEqual({ error: 'CREDENCIALES' });
+  });
+
+  it('username/password login only for dueno/admin; PIN login only for mesero', async () => {
+    const t = await setup();
+    createOwner(t.db, { name: 'Ana', username: 'ana', password: 'secreto' });
+    const ok = await login(t, { username: 'ana', password: 'secreto' });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().user.role).toBe('dueno');
+    expect((await login(t, { username: 'ana', password: 'otra' })).statusCode).toBe(401);
+    const admin = await t.as('admin');
+    const w = (await admin.post('/api/users', { name: 'Luis', role: 'mesero' })).json();
+    t.db.prepare('UPDATE users SET username = ?, password_hash = ? WHERE id = ?').run('luis', hashSecret('pw'), w.id);
+    expect((await login(t, { username: 'luis', password: 'pw' })).statusCode).toBe(401);
+    expect((await login(t, { userId: 1, pin: '0000' })).statusCode).toBe(401);
+  });
+
+  it('requires authentication', async () => {
+    const t = await setup();
+    const res = await t.app.inject({ method: 'GET', url: '/api/users' });
+    expect(res.statusCode).toBe(401);
+    expect(res.json()).toEqual({ error: 'NO_AUTENTICADO' });
+  });
+
+  it('GET /api/users never returns pin or hashes', async () => {
+    const t = await setup();
+    const admin = await t.as('admin');
+    await admin.post('/api/users', { name: 'Santiago', role: 'mesero' });
+    const res = await admin.get('/api/users');
+    expect(res.statusCode).toBe(200);
+    expect(JSON.stringify(res.json())).not.toMatch(/pin|hash/i);
+    expect(res.json().some((u: { name: string }) => u.name === 'Santiago')).toBe(true);
+  });
+
+  it('reset-pin returns a different PIN and the old one stops working', async () => {
+    const t = await setup();
+    const admin = await t.as('admin');
+    const { id, pin } = (await admin.post('/api/users', { name: 'Santiago', role: 'mesero' })).json();
+    const res = await admin.post(`/api/users/${id}/reset-pin`);
+    expect(res.statusCode).toBe(200);
+    const next = res.json().pin;
+    expect(next).toMatch(/^\d{4}$/);
+    expect(next).not.toBe(pin);
+    expect((await login(t, { userId: id, pin })).statusCode).toBe(401);
+    expect((await login(t, { userId: id, pin: next })).statusCode).toBe(200);
+  });
+
+  it('rejects empty names and enforces role rules on creation', async () => {
+    const t = await setup();
+    const admin = await t.as('admin');
+    const owner = await t.as('dueno');
+    const waiter = await t.as('mesero');
+    const empty = await admin.post('/api/users', { name: '  ', role: 'mesero' });
+    expect(empty.statusCode).toBe(400);
+    expect(empty.json()).toEqual({ error: 'NOMBRE_INVALIDO' });
+    const body = { name: 'Otro', role: 'admin', username: 'otro', password: 'x' };
+    const denied = await admin.post('/api/users', body);
+    expect(denied.statusCode).toBe(403);
+    expect(denied.json()).toEqual({ error: 'SIN_PERMISO' });
+    const created = await owner.post('/api/users', body);
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).not.toHaveProperty('pin');
+    expect((await waiter.post('/api/users', { name: 'X', role: 'mesero' })).statusCode).toBe(403);
+  });
+
+  it('deactivated user token stops working; logout invalidates token', async () => {
+    const t = await setup();
+    const admin = await t.as('admin');
+    const w = await t.as('mesero');
+    expect((await w.get('/api/me')).statusCode).toBe(200);
+    const res = await admin.put(`/api/users/${w.user.id}`, { active: false });
+    expect(res.statusCode).toBe(200);
+    expect((await w.get('/api/me')).statusCode).toBe(401);
+    const w2 = await t.as('mesero');
+    expect((await w2.post('/api/logout')).statusCode).toBe(200);
+    expect((await w2.get('/api/me')).statusCode).toBe(401);
+  });
+});
+
+describe('generatePin', () => {
+  const seq = (...vals: number[]) => {
+    let i = 0;
+    return () => vals[i++];
+  };
+  it('skips trivial PINs', () => {
+    const db = openDb(':memory:');
+    expect(generatePin(db, seq(1234, 1111, 4821))).toBe('4821');
+  });
+  it('skips PINs already used by active waiters', () => {
+    const db = openDb(':memory:');
+    db.prepare("INSERT INTO users (name, role, pin_hash) VALUES ('A','mesero',?)").run(hashSecret('4821'));
+    expect(generatePin(db, seq(4821, 7305))).toBe('7305');
+  });
+  it('pads with leading zeros', () => {
+    const db = openDb(':memory:');
+    expect(generatePin(db, seq(42))).toBe('0042');
+  });
+});
+
+describe('createOwner', () => {
+  it('creates the first dueno and refuses a second', () => {
+    const db = openDb(':memory:');
+    const id = createOwner(db, { name: 'Ana', username: 'ana', password: 'x' });
+    expect(id).toBeGreaterThan(0);
+    expect(() => createOwner(db, { name: 'B', username: 'b', password: 'y' })).toThrow(/dueño/);
+  });
+});

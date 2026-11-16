@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "tsx src/main.ts",
+    "setup": "tsx src/cli/setup.ts",
     "test": "vitest run"
   },
   "dependencies": {

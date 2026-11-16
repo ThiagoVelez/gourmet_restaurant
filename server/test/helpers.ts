@@ -1,12 +1,13 @@
 import { buildApp } from '../src/app';
+import type { Role } from '@resto/shared';
 import { openDb } from '../src/db/db';
+import { createSession } from '../src/users/service';
 
 // Placeholder until Task 7 introduces FakeDriver.
 export interface PlaceholderDriver {
   sent: unknown[];
 }
 
-// `as(role)` is added in Task 3 (needs users/login).
 export async function makeTestApp(opts: { now?: Date } = {}) {
   let current = opts.now ?? new Date('2026-01-01T12:00:00-05:00');
   const clock = {
@@ -22,5 +23,30 @@ export async function makeTestApp(opts: { now?: Date } = {}) {
     printerDriver: driver,
     photosDir: '',
   });
-  return { app, db, clock, driver };
+  let seq = 0;
+  async function as(role: Role) {
+    seq += 1;
+    const name = `Test ${role} ${seq}`;
+    const res = db
+      .prepare('INSERT INTO users (name, role, username) VALUES (?, ?, ?)')
+      .run(name, role, role === 'mesero' ? null : `${role}${seq}`);
+    const user = { id: Number(res.lastInsertRowid), name, role };
+    const token = createSession(db, user.id, current);
+    const call = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, body?: unknown) =>
+      app.inject({
+        method,
+        url,
+        headers: { authorization: `Bearer ${token}` },
+        ...(body === undefined ? {} : { payload: body as object }),
+      });
+    return {
+      user,
+      token,
+      get: (url: string) => call('GET', url),
+      post: (url: string, body?: unknown) => call('POST', url, body),
+      put: (url: string, body?: unknown) => call('PUT', url, body),
+      del: (url: string) => call('DELETE', url),
+    };
+  }
+  return { app, db, clock, driver, as };
 }

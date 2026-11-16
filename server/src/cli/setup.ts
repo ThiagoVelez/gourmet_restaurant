@@ -1,0 +1,31 @@
+import { mkdirSync } from 'node:fs';
+import { parseArgs } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import { openDb } from '../db/db';
+import { createOwner } from '../users/service';
+
+export { createOwner };
+
+function main(): void {
+  const { values } = parseArgs({
+    options: { name: { type: 'string' }, username: { type: 'string' }, password: { type: 'string' } },
+  });
+  if (!values.name || !values.username || !values.password) {
+    console.error('Uso: npm run setup -w server -- --name "Nombre" --username dueno --password <clave>');
+    process.exit(1);
+  }
+  const dir = process.env.DATA_DIR ?? './data';
+  mkdirSync(dir, { recursive: true });
+  const db = openDb(`${dir}/restaurante.sqlite`);
+  try {
+    createOwner(db, { name: values.name, username: values.username, password: values.password });
+    console.log(`Dueño "${values.name}" creado.`);
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exitCode = 1;
+  } finally {
+    db.close();
+  }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) main();
