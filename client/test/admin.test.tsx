@@ -378,6 +378,20 @@ describe('ShiftAdmin', () => {
     expect(within(s).getByText('Tarjeta').nextSibling?.textContent).toBe('$ 120.000');
     expect(within(s).getByText(/Domicilio Pedro/)).toBeTruthy();
     expect(within(s).getByText(/^Ana/)).toBeTruthy();
+    expect(within(s).queryByText(/Cortesías/)).toBeNull();
+  });
+
+  it('the summary shows cortesías when there are any', async () => {
+    const u = user();
+    setup('/admin/turno', (m, url) =>
+      m === 'POST' && url === '/api/shift/close'
+        ? json({ shift: {}, summary: { ...summary, courtesy: { accounts: 2, total: 30000 } } })
+        : undefined,
+    );
+    await u.click(await screen.findByRole('button', { name: 'Cerrar turno' }));
+    await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cerrar turno' }));
+    const s = await screen.findByRole('region', { name: 'Resumen del turno' });
+    expect(within(s).getByText('Cortesías: 2 · $ 30.000')).toBeTruthy();
   });
 
   it('opens a shift with the cash base and shows the server QR', async () => {

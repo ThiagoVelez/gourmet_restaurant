@@ -94,6 +94,8 @@ describe('reports', () => {
     await t.charge(await t.send(t.w1, 'MESA 2', p2), [{ method: 'efectivo', amount: 44000 }], 4000);
     t.db.prepare("INSERT INTO tables (name, kind) VALUES ('DOM', 'domicilio_por_pagar')").run();
     await t.send(t.w1, 'DOM', p);
+    t.db.prepare("INSERT INTO tables (name, kind) VALUES ('CP', 'consumo_personal')").run();
+    await t.charge(await t.send(t.w1, 'CP', p2), [], 0);
     const res = await t.admin.post('/api/shift/close');
     expect(res.statusCode).toBe(200);
     const { shift, summary } = res.json();
@@ -103,6 +105,8 @@ describe('reports', () => {
     expect(summary.pendingDomicilios).toEqual([{ name: 'DOM', total: 50000 }]);
     const jobs = t.db.prepare("SELECT target, payload FROM print_jobs WHERE target = 'bar' ORDER BY id").all() as { payload: Buffer }[];
     expect(decode(jobs[jobs.length - 1].payload)).toContain('CIERRE DE TURNO');
+    expect(summary.courtesy).toEqual({ accounts: 1, total: 40000 });
+    expect(decode(jobs[jobs.length - 1].payload)).toContain('Cortesías: 1 · $ 40.000');
   });
 
   it('a report for one shift ignores other shifts\' accounts (sales and cortesías)', async () => {

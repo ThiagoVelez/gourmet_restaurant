@@ -84,6 +84,7 @@ export function closeShift(db: Db, userId: number, now: Date): { shift: Shift; s
         cashBase: summary.cashBase,
         expectedCash: summary.expectedCash,
         pendingDomicilios: summary.pendingDomicilios,
+        courtesy: summary.courtesy,
         header: ticketHeader(db),
       }),
       now,

@@ -13,6 +13,7 @@ export interface ShiftSummary {
   accounts: number;
   byWaiter: { waiterId: number; name: string; total: number; tips: number; accounts: number }[];
   byMethod: Record<PaymentMethod, number>;
+  courtesy: { accounts: number; total: number };
   cashBase: number;
   expectedCash: number;
   pendingDomicilios: { name: string; total: number }[];
@@ -139,6 +140,13 @@ function SummaryView({ summary: s }: { summary: ShiftSummary }) {
       <h2>Resumen del turno</h2>
       <Row label="Ventas" value={s.total} />
       <Row label="Propinas" value={s.tips} />
+      {s.courtesy?.accounts > 0 && (
+        <div className="sent-line">
+          <span>
+            Cortesías: {s.courtesy.accounts} · {formatCOP(s.courtesy.total)}
+          </span>
+        </div>
+      )}
       <h3>Por mesero</h3>
       {s.byWaiter.length === 0 && <p className="muted">Sin ventas</p>}
       {s.byWaiter.map((w) => (

@@ -122,6 +122,7 @@ export interface ShiftSummaryInput {
   cashBase?: number;
   expectedCash?: number;
   pendingDomicilios?: { name: string; total: number }[];
+  courtesy?: { accounts: number; total: number };
   header?: Buffer;
 }
 
@@ -144,6 +145,10 @@ export function renderShiftSummary(s: ShiftSummaryInput): Buffer {
       t.text(twoCol('  Ventas', formatCOP(w.sales)));
       t.text(twoCol('  Propinas', formatCOP(w.tips)));
     }
+  }
+  if (s.courtesy && s.courtesy.accounts > 0) {
+    t.rule();
+    t.text(`Cortesías: ${s.courtesy.accounts} · ${formatCOP(s.courtesy.total)}`);
   }
   if (s.expectedCash !== undefined) {
     t.rule();

@@ -91,6 +91,16 @@ describe('bill tickets', () => {
       }),
     );
     for (const n of [500000, 50000, 550000]) expect(t).toContain(formatCOP(n));
+    expect(t).not.toContain('Cortesías');
+  });
+  it('shift summary lists cortesías when there are any', () => {
+    const base = {
+      openedAt: at, closedAt: at, openedBy: 'Dueño', totalSales: 0, totalTips: 0, byMethod: [], byWaiter: [],
+    };
+    expect(decode(renderShiftSummary({ ...base, courtesy: { accounts: 2, total: 30000 } }))).toContain(
+      'Cortesías: 2 · $ 30.000',
+    );
+    expect(decode(renderShiftSummary({ ...base, courtesy: { accounts: 0, total: 0 } }))).not.toContain('Cortesías');
   });
 });
 
