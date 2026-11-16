@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import net from 'node:net';
 import { formatCOP } from '@resto/shared';
 import { makeTestApp } from './helpers';
@@ -10,7 +10,7 @@ import {
   renderShiftSummary,
   type BillInput,
 } from '../src/printing/tickets';
-import { enqueuePrint } from '../src/printing/queue';
+import { enqueuePrint, createPrintWorker } from '../src/printing/queue';
 import { TcpDriver } from '../src/printing/tcpDriver';
 import { hashSecret } from '../src/users/service';
 
@@ -131,6 +131,40 @@ describe('print queue', () => {
     await app.printWorker.tick();
     expect(job(db, id).status).toBe('pendiente');
     expect(app.printWorker.printerStatus()).toEqual({ cocina: 'ok', bar: 'sin_configurar' });
+  });
+});
+
+describe('print queue resilience', () => {
+  it('never reprints when marking done fails after a successful send', async () => {
+    const { app, db, driver } = await makeTestApp();
+    db.prepare("INSERT INTO printers (name, target, host, port) VALUES ('Cocina','cocina','10.0.0.1',9100)").run();
+    const id = enqueuePrint(db, 'cocina', Buffer.from('a'));
+    db.exec("CREATE TRIGGER block_done BEFORE UPDATE ON print_jobs BEGIN SELECT RAISE(ABORT, 'boom'); END");
+    await app.printWorker.tick();
+    expect(driver.sent).toHaveLength(1);
+    expect(app.printWorker.printerStatus().cocina).toBe('ok');
+    db.exec('DROP TRIGGER block_done');
+    await app.printWorker.tick();
+    expect(driver.sent).toHaveLength(1);
+    expect((db.prepare('SELECT status FROM print_jobs WHERE id = ?').get(id) as any).status).toBe('impreso');
+  });
+
+  it('start() swallows tick failures without unhandled rejections', async () => {
+    vi.useFakeTimers();
+    const unhandled: unknown[] = [];
+    const onUnhandled = (e: unknown) => unhandled.push(e);
+    process.on('unhandledRejection', onUnhandled);
+    const log = vi.fn();
+    const db = { prepare: () => { throw new Error('db down'); } } as any;
+    const w = createPrintWorker({ db, now: () => new Date(), printerDriver: { send: async () => {} } }, { broadcast() {} }, { intervalMs: 10, log });
+    w.start();
+    await vi.advanceTimersByTimeAsync(35);
+    w.stop();
+    vi.useRealTimers();
+    await new Promise((r) => setImmediate(r));
+    process.off('unhandledRejection', onUnhandled);
+    expect(unhandled).toEqual([]);
+    expect(log).toHaveBeenCalled();
   });
 });
 

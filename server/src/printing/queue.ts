@@ -32,13 +32,16 @@ export function enqueuePrint(db: Db, target: PrinterTarget, payload: Buffer, now
 export function createPrintWorker(
   deps: PrintDeps,
   hub: Pick<Hub, 'broadcast'>,
-  opts: { intervalMs?: number } = {},
+  opts: { intervalMs?: number; log?: (msg: string, err: unknown) => void } = {},
 ): PrintWorker {
+  const log = opts.log ?? ((msg: string, err: unknown) => console.error(msg, err));
   const intervalMs = opts.intervalMs ?? 2000;
   const { db } = deps;
   const failed = new Set<PrinterTarget>();
   let timer: NodeJS.Timeout | null = null;
   let running = false;
+  // Jobs already sent whose 'impreso' update failed; never re-sent, update retried.
+  const sentNotMarked = new Set<number>();
 
   const printerStatus = (): Record<PrinterTarget, PrinterStatus> => {
     const out = {} as Record<PrinterTarget, PrinterStatus>;
@@ -67,17 +70,26 @@ export function createPrintWorker(
           blocked.add(job.target);
           continue;
         }
+        if (!sentNotMarked.has(job.id)) {
+          try {
+            await deps.printerDriver.send(printer.host, printer.port, job.payload);
+          } catch {
+            db.prepare('UPDATE print_jobs SET attempts = attempts + 1 WHERE id = ?').run(job.id);
+            failed.add(job.target);
+            blocked.add(job.target);
+            continue;
+          }
+          failed.delete(job.target);
+          sentNotMarked.add(job.id);
+        }
         try {
-          await deps.printerDriver.send(printer.host, printer.port, job.payload);
           db.prepare("UPDATE print_jobs SET status = 'impreso', printed_at = ? WHERE id = ?").run(
             deps.now().toISOString(),
             job.id,
           );
-          failed.delete(job.target);
-        } catch {
-          db.prepare('UPDATE print_jobs SET attempts = attempts + 1 WHERE id = ?').run(job.id);
-          failed.add(job.target);
-          blocked.add(job.target);
+          sentNotMarked.delete(job.id);
+        } catch (err) {
+          log('print: could not mark job as printed', err);
         }
       }
       if (JSON.stringify(printerStatus()) !== before) hub.broadcast('printers');
@@ -89,7 +101,9 @@ export function createPrintWorker(
   return {
     start() {
       if (timer) return;
-      timer = setInterval(() => void tick(), intervalMs);
+      timer = setInterval(() => {
+        tick().catch((err) => log('print: tick failed', err));
+      }, intervalMs);
     },
     stop() {
       if (timer) clearInterval(timer);

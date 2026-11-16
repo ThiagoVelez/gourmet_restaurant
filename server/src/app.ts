@@ -32,7 +32,7 @@ export async function buildApp(deps: Deps): Promise<FastifyInstance> {
   app.decorate('hub', hub);
   app.decorate('deps', deps);
   // Created but not started: main.ts calls app.printWorker.start().
-  app.decorate('printWorker', createPrintWorker(deps, hub));
+  app.decorate('printWorker', createPrintWorker(deps, hub, { log: (m, e) => app.log.error(e, m) }));
   app.addHook('onClose', async () => app.printWorker.stop());
 
   app.setErrorHandler((err, _req, reply) => {
