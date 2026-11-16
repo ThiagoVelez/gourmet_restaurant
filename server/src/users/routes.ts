@@ -121,15 +121,17 @@ export async function registerUserRoutes(app: FastifyInstance): Promise<void> {
       name = typeof body.name === 'string' ? body.name.trim() : '';
       if (!name) throw new AppError(400, 'NOMBRE_INVALIDO');
     }
-    const active = body.active === undefined ? user.active : body.active ? 1 : 0;
-    db.prepare('UPDATE users SET name = ?, active = ? WHERE id = ?').run(name, active, user.id);
-    if (body.password !== undefined) {
-      if (user.role === 'mesero' || typeof body.password !== 'string' || !body.password) {
-        throw new AppError(400, 'DATOS_INVALIDOS');
-      }
-      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashSecret(body.password), user.id);
+    if (body.password !== undefined && (user.role === 'mesero' || typeof body.password !== 'string' || !body.password)) {
+      throw new AppError(400, 'DATOS_INVALIDOS');
     }
-    if (!active) db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
+    const active = body.active === undefined ? user.active : body.active ? 1 : 0;
+    db.transaction(() => {
+      db.prepare('UPDATE users SET name = ?, active = ? WHERE id = ?').run(name, active, user.id);
+      if (body.password !== undefined) {
+        db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashSecret(body.password), user.id);
+      }
+      if (!active || body.password !== undefined) db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
+    })();
     return publicUser({ ...user, name, active });
   });
 

@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { openDb } from '../db/db';
 import { createOwner } from '../users/service';
+import { defaultDataDir } from '../config';
 
 export { createOwner };
 
@@ -14,7 +15,7 @@ function main(): void {
     console.error('Uso: npm run setup -w server -- --name "Nombre" --username dueno --password <clave>');
     process.exit(1);
   }
-  const dir = process.env.DATA_DIR ?? './data';
+  const dir = defaultDataDir();
   mkdirSync(dir, { recursive: true });
   const db = openDb(`${dir}/restaurante.sqlite`);
   try {

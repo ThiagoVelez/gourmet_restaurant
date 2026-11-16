@@ -117,6 +117,56 @@ describe('users and login', () => {
   });
 });
 
+describe('user management security', () => {
+  it('admin cannot update or reset targets that are dueno/admin', async () => {
+    const t = await setup();
+    const admin = await t.as('admin');
+    const owner = await t.as('dueno');
+    const other = await t.as('admin');
+    for (const target of [owner.user.id, other.user.id]) {
+      const put = await admin.put(`/api/users/${target}`, { name: 'X' });
+      expect(put.statusCode).toBe(403);
+      expect(put.json()).toEqual({ error: 'SIN_PERMISO' });
+      expect((await admin.post(`/api/users/${target}/reset-pin`)).statusCode).toBe(403);
+    }
+  });
+
+  it('password change works and revokes old sessions', async () => {
+    const t = await setup();
+    const owner = await t.as('dueno');
+    const adminId = (
+      await owner.post('/api/users', { name: 'Adm', role: 'admin', username: 'adm', password: 'viejo' })
+    ).json().id;
+    const { token } = (await login(t, { username: 'adm', password: 'viejo' })).json();
+    const res = await owner.put(`/api/users/${adminId}`, { password: 'nuevo' });
+    expect(res.statusCode).toBe(200);
+    const me = await t.app.inject({ method: 'GET', url: '/api/me', headers: { authorization: `Bearer ${token}` } });
+    expect(me.statusCode).toBe(401);
+    expect((await login(t, { username: 'adm', password: 'viejo' })).statusCode).toBe(401);
+    expect((await login(t, { username: 'adm', password: 'nuevo' })).statusCode).toBe(200);
+  });
+
+  it('reset-pin invalidates existing sessions', async () => {
+    const t = await setup();
+    const admin = await t.as('admin');
+    const { id, pin } = (await admin.post('/api/users', { name: 'Santiago', role: 'mesero' })).json();
+    const { token } = (await login(t, { userId: id, pin })).json();
+    await admin.post(`/api/users/${id}/reset-pin`);
+    const me = await t.app.inject({ method: 'GET', url: '/api/me', headers: { authorization: `Bearer ${token}` } });
+    expect(me.statusCode).toBe(401);
+  });
+
+  it('a PUT that fails validation changes nothing', async () => {
+    const t = await setup();
+    const admin = await t.as('admin');
+    const w = await t.as('mesero');
+    const res = await admin.put(`/api/users/${w.user.id}`, { name: 'Nuevo', active: false, password: 'x' });
+    expect(res.statusCode).toBe(400);
+    const row = t.db.prepare('SELECT name, active FROM users WHERE id = ?').get(w.user.id);
+    expect(row).toEqual({ name: w.user.name, active: 1 });
+  });
+});
+
 describe('generatePin', () => {
   const seq = (...vals: number[]) => {
     let i = 0;
