@@ -98,7 +98,7 @@ button, input, select { min-height: var(--touch-min); }
 .small { font-size: 0.85rem; }
 .info { color: var(--table-ocupada); font-weight: 600; margin: 8px 0; }
 .banner.notice { display: flex; align-items: center; gap: 8px; margin: 8px 16px 0; }
-.banner.notice span:last-of-type { flex: 1; }
+.order-body .banner.notice > span:first-child { flex: 1; }
 .banner.notice .btn { min-width: 40px; padding: 0 8px; }
 
 .order { max-width: 960px; margin: 0 auto; padding-bottom: 32px; }
@@ -137,3 +137,4 @@ button, input, select { min-height: var(--touch-min); }
 .sheet label.check { flex-direction: row; align-items: center; gap: 12px; font-weight: 400; min-height: var(--touch-min); }
 .check input { width: 24px; height: 24px; min-height: 24px; }
 .line-total { font-weight: 700; }
+.notice-open { flex: 1; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; min-height: var(--touch-min); background: none; border: none; color: inherit; font-weight: 600; text-align: left; cursor: pointer; padding: 0; }

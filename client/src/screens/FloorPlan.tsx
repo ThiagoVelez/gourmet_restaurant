@@ -5,7 +5,7 @@ import { api } from '../api';
 import { useRealtime } from '../realtime';
 import { Header, type PrinterStatus } from '../components/Header';
 import { TableTile } from '../components/TableTile';
-import { dismissNotice, useNotices } from '../state/draft';
+import { dismissNotice, newAccountDrafts, useNotices } from '../state/draft';
 
 export interface FloorAccount { id: number; name: string | null; status: string; total: number; openedBy: number }
 export type FloorTable = Table & {
@@ -55,8 +55,16 @@ export function FloorPlan() {
       <Header printers={printers} />
       {notices.map((n) => (
         <div key={n.id} className="banner danger notice">
-          <span>{n.tableName}</span>
-          <span>{n.message}</span>
+          <button
+            type="button"
+            className="notice-open"
+            aria-label={`Abrir ${n.tableName}: ${n.message}`}
+            onClick={() => navigate(n.path ?? `/mesas/${n.tableId}`)}
+          >
+            <span>{n.tableName}</span>
+            <span>{n.message}</span>
+            {n.where && <span className="small">{n.where}</span>}
+          </button>
           <button type="button" className="btn" aria-label="Cerrar aviso" onClick={() => dismissNotice(n.id)}>
             ✕
           </button>
@@ -79,6 +87,16 @@ export function FloorPlan() {
                 onClick={() => navigate(`/mesas/${picking.id}?cuenta=${a.id}`)}
               >
                 {a.name ?? `Cuenta ${a.id}`} · {formatCOP(a.total)}
+              </button>
+            ))}
+            {newAccountDrafts(picking.id).map((name) => (
+              <button
+                key={`draft-${name}`}
+                type="button"
+                className="btn"
+                onClick={() => navigate(`/mesas/${picking.id}?nueva=${encodeURIComponent(name)}`)}
+              >
+                {name} · borrador
               </button>
             ))}
             <label>

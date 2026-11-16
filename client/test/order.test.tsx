@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { SendRequest } from '@resto/shared';
@@ -8,6 +8,12 @@ import { FloorPlan } from '../src/screens/FloorPlan';
 import { outbox, OutboxStorageError } from '../src/outbox';
 import { installRejectionHandler, newRequestId } from '../src/state/draft';
 import { searchProducts, type Menu } from '../src/state/search';
+
+vi.mock('../src/state/session', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/state/session')>()),
+  refreshShift: vi.fn(async () => {}),
+}));
+import { refreshShift } from '../src/state/session';
 
 vi.mock('../src/realtime', () => ({
   useRealtime: () => {},
@@ -47,7 +53,7 @@ const tables = [
   { id: 2, name: 'M2', x: 1, y: 0, multiple: false, kind: 'normal', active: true, state: 'ocupada', total: 76000,
     accounts: [{ id: 20, name: null, status: 'abierta', total: 76000, openedBy: 3 }], reservation: null },
   { id: 3, name: 'Barra', x: 2, y: 0, multiple: true, kind: 'normal', active: true, state: 'ocupada', total: 0,
-    accounts: [], reservation: null },
+    accounts: [{ id: 30, name: 'Pedro', status: 'abierta', total: 0, openedBy: 3 }], reservation: null },
   { id: 4, name: 'M4', x: 3, y: 0, multiple: false, kind: 'normal', active: true, state: 'ocupada', total: 1000,
     accounts: [{ id: 40, name: null, status: 'abierta', total: 1000, openedBy: 3 }], reservation: null },
 ];
@@ -61,7 +67,7 @@ const account20 = {
   ],
 };
 
-type Handler = (method: string, url: string, body: unknown) => Response | undefined;
+type Handler = (method: string, url: string, body: unknown) => Response | Promise<Response> | undefined;
 
 function setup(path = '/mesas/1', extra: Handler = () => undefined) {
   localStorage.setItem('token', 't');
@@ -195,6 +201,7 @@ describe('OrderScreen', () => {
       tableId: 1,
       tableName: 'M1',
       lines: [{ productId: 1, qty: 2, note: '', modifierIds: [] }],
+      restore: { multiple: false, accountName: null },
     });
     expect((await screen.findByTestId('where')).textContent).toBe('/mesas');
     expect(localStorage.getItem('draft:1:main')).toBeNull();
@@ -326,28 +333,7 @@ describe('OrderScreen', () => {
   });
 
   it('keeps draft on AGOTADO', async () => {
-    installRejectionHandler();
-    localStorage.setItem('token', 't');
-    localStorage.setItem('user', JSON.stringify({ id: 3, name: 'Ana', role: 'mesero' }));
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string, init?: RequestInit) => {
-        if (url === '/api/orders/send' && init?.method === 'POST')
-          return json({ error: 'AGOTADO', products: ['Churrasco'] }, 409);
-        if (url === '/api/menu') return json(menu);
-        if (url === '/api/floor') return json(tables);
-        if (url === '/api/printers/status') return json({ cocina: 'ok', bar: 'ok' });
-        return json({ error: 'NO' }, 404);
-      }),
-    );
-    render(
-      <MemoryRouter initialEntries={['/mesas/1']}>
-        <Routes>
-          <Route path="/mesas" element={<FloorPlan />} />
-          <Route path="/mesas/:tableId" element={<OrderScreen />} />
-        </Routes>
-      </MemoryRouter>,
-    );
+    flow('/mesas/1', json({ error: 'AGOTADO', products: ['Churrasco'] }, 409));
     const u = user();
     await openAsados(u);
     await u.click(await tile('Churrasco'));
@@ -360,7 +346,114 @@ describe('OrderScreen', () => {
     expect(await screen.findByRole('button', { name: 'Enviar (2)' })).toBeTruthy();
     expect(screen.getByText('Agotado: Churrasco')).toBeTruthy();
   });
+
+  it('any other rejection also restores the draft and says so', async () => {
+    flow('/mesas/1', json({ error: 'DATOS_INVALIDOS' }, 400));
+    const u = user();
+    await openAsados(u);
+    await u.click(await tile('Churrasco'));
+    await u.click(screen.getByRole('button', { name: 'Enviar (1)' }));
+    expect(await screen.findByText('Pedido rechazado (DATOS_INVALIDOS)')).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem('draft:1:main')!)).toEqual([
+      { productId: 1, qty: 1, note: '', modifierIds: [] },
+    ]);
+  });
+
+  it('CUENTA_CERRADA on a multiple-table account restores under new:<name>, reachable from the notice', async () => {
+    flow('/mesas/3?cuenta=30', json({ error: 'CUENTA_CERRADA' }, 409));
+    const u = user();
+    await u.click(await tile('Piña colada'));
+    await u.click(await screen.findByRole('button', { name: 'Enviar (1)' }));
+    expect(await screen.findByText('Cuenta cerrada')).toBeTruthy();
+    expect(screen.getByText('Pedido devuelto a Barra · Pedro')).toBeTruthy();
+    expect(localStorage.getItem('draft:3:30')).toBeNull();
+    expect(JSON.parse(localStorage.getItem('draft:3:new:Pedro')!)).toHaveLength(1);
+    await u.click(screen.getByRole('button', { name: 'Abrir Barra: Cuenta cerrada' }));
+    expect(await screen.findByRole('button', { name: 'Enviar (1)' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Barra · Pedro' })).toBeTruthy();
+  });
+
+  it('CUENTA_CERRADA on a normal table restores under main', async () => {
+    flow('/mesas/2?cuenta=20', json({ error: 'CUENTA_CERRADA' }, 409));
+    const u = user();
+    await u.click(await tile('Piña colada'));
+    await u.click(await screen.findByRole('button', { name: 'Enviar (1)' }));
+    expect(await screen.findByText('Pedido devuelto a M2')).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem('draft:2:main')!)).toHaveLength(1);
+  });
+
+  it('the multiple-table picker lists restored drafts', async () => {
+    localStorage.setItem('draft:3:new:Pedro', JSON.stringify([{ productId: 10, qty: 1, note: '', modifierIds: [] }]));
+    flow('/mesas', json({}));
+    const u = user();
+    await u.click(await screen.findByRole('button', { name: /^Barra/ }));
+    await u.click(await screen.findByRole('button', { name: 'Pedro · borrador' }));
+    expect(await screen.findByRole('button', { name: 'Enviar (1)' })).toBeTruthy();
+  });
+
+  it('TURNO_CERRADO restores the draft and refetches the shift', async () => {
+    vi.mocked(refreshShift).mockClear();
+    flow('/mesas/1', json({ error: 'TURNO_CERRADO' }, 409));
+    const u = user();
+    await u.click(await tile('Piña colada'));
+    await u.click(await screen.findByRole('button', { name: 'Enviar (1)' }));
+    expect(await screen.findByText('Turno cerrado')).toBeTruthy();
+    expect(refreshShift).toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem('draft:1:main')!)).toHaveLength(1);
+  });
+
+  it('a double tap on Enviar enqueues once', async () => {
+    const sent = captureEnqueue();
+    setup();
+    const u = user();
+    await u.click(await tile('Piña colada'));
+    const b = await screen.findByRole('button', { name: 'Enviar (1)' });
+    await waitFor(() => expect((b as HTMLButtonElement).disabled).toBe(false));
+    act(() => {
+      b.click();
+      b.click();
+    });
+    expect(sent).toHaveLength(1);
+  });
+
+  it('Enviar stays disabled until the table is known', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    setup('/mesas/1', (_m, url) => (url === '/api/floor' ? gate.then(() => json(tables)) : undefined));
+    const u = user();
+    await u.click(await tile('Piña colada'));
+    const b = screen.getByRole('button', { name: 'Enviar (1)' }) as HTMLButtonElement;
+    expect(b.disabled).toBe(true);
+    release();
+    await waitFor(() => expect(b.disabled).toBe(false));
+  });
 });
+
+/** Floor + order screen with the real outbox; POST /api/orders/send answers `sendResponse`. */
+function flow(path: string, sendResponse: Response) {
+  installRejectionHandler();
+  localStorage.setItem('token', 't');
+  localStorage.setItem('user', JSON.stringify({ id: 3, name: 'Ana', role: 'mesero' }));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/orders/send' && init?.method === 'POST') return sendResponse.clone();
+      if (url === '/api/menu') return json(menu);
+      if (url === '/api/floor') return json(tables);
+      if (url === '/api/printers/status') return json({ cocina: 'ok', bar: 'ok' });
+      if (url === '/api/accounts/20') return json(account20);
+      return json({ error: 'NO' }, 404);
+    }),
+  );
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/mesas" element={<FloorPlan />} />
+        <Route path="/mesas/:tableId" element={<OrderScreen />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
 
 describe('searchProducts', () => {
   it('is accent-insensitive on both sides and empty for a blank query', () => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   formatCOP,
@@ -6,7 +6,6 @@ import {
   type Account,
   type DraftLine,
   type OrderLine,
-  type SendRequest,
   type Totals,
 } from '@resto/shared';
 import { api, ApiError } from '../api';
@@ -26,21 +25,32 @@ import {
   replaceLine,
   useDraft,
   useNotices,
+  readDraft,
   writeDraft,
+  type QueuedRequest,
 } from '../state/draft';
 import type { FloorTable } from './FloorPlan';
 
 type AccountDetail = Account & { lines: OrderLine[]; totals: Totals };
 
 const MENU_CACHE_KEY = 'menu.cache';
+const FLOOR_CACHE_KEY = 'floor.cache';
 const SAVE_ERROR = 'No se pudo guardar el pedido en este dispositivo. Intenta de nuevo.';
 
-function readCachedMenu(): Menu | null {
+/** Last menu/floor seen, so the screen still works (and Enviar queues) while offline. */
+function readCache<T>(key: string): T | null {
   try {
-    const raw = localStorage.getItem(MENU_CACHE_KEY);
-    return raw ? (JSON.parse(raw) as Menu) : null;
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
   } catch {
     return null;
+  }
+}
+function writeCache(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* cache is best effort */
   }
 }
 
@@ -62,8 +72,8 @@ export function OrderScreen() {
 
   const [lines, updateLines] = useDraft(key);
   const notices = useNotices().filter((n) => n.tableId === tableId);
-  const [menu, setMenu] = useState<Menu | null>(readCachedMenu);
-  const [floor, setFloor] = useState<FloorTable[] | null>(null);
+  const [menu, setMenu] = useState<Menu | null>(() => readCache<Menu>(MENU_CACHE_KEY));
+  const [floor, setFloor] = useState<FloorTable[] | null>(() => readCache<FloorTable[]>(FLOOR_CACHE_KEY));
   const [account, setAccount] = useState<AccountDetail | null>(null);
   const [query, setQuery] = useState('');
   const [categoryId, setCategoryId] = useState<number | null>(null);
@@ -82,15 +92,14 @@ export function OrderScreen() {
   const loadMenu = useCallback(() => {
     api<Menu>('GET', '/api/menu').then((m) => {
       setMenu(m);
-      try {
-        localStorage.setItem(MENU_CACHE_KEY, JSON.stringify(m));
-      } catch {
-        /* cache is best effort */
-      }
+      writeCache(MENU_CACHE_KEY, m);
     }, () => {});
   }, []);
   const loadFloor = useCallback(() => {
-    api<FloorTable[]>('GET', '/api/floor').then(setFloor, () => {});
+    api<FloorTable[]>('GET', '/api/floor').then((f) => {
+      setFloor(f);
+      writeCache(FLOOR_CACHE_KEY, f);
+    }, () => {});
   }, []);
   const loadAccount = useCallback(() => {
     if (shownAccountId === undefined) return setAccount(null);
@@ -148,13 +157,28 @@ export function OrderScreen() {
     setEditing(null);
   };
 
+  const sending = useRef(false);
   const send = () => {
-    const req: SendRequest = { requestId: newRequestId(), tableId, tableName, lines };
+    // Re-read the stored draft: a second tap before re-render must not queue the same lines again.
+    const current = readDraft(key);
+    if (sending.current || !table || current.length === 0) return;
+    sending.current = true;
+    const req: QueuedRequest = {
+      requestId: newRequestId(),
+      tableId,
+      tableName: table.name,
+      lines: current,
+      restore: {
+        multiple: table.multiple,
+        accountName: accountName ?? table.accounts.find((a) => a.id === accountId)?.name ?? account?.name ?? null,
+      },
+    };
     if (accountId !== undefined) req.accountId = accountId;
     else if (accountName !== undefined) req.accountName = accountName;
     try {
       outbox.enqueue(req);
     } catch {
+      sending.current = false;
       setError(SAVE_ERROR); // OutboxStorageError: the order is NOT queued; keep the draft.
       return;
     }
@@ -200,7 +224,7 @@ export function OrderScreen() {
           {accountLabel ? ` · ${accountLabel}` : ''}
         </h1>
         <span className="order-total">{formatCOP(account?.totals.total ?? 0)}</span>
-        <button type="button" className="btn primary" disabled={count === 0 || needsAccount} onClick={send}>
+        <button type="button" className="btn primary" disabled={count === 0 || !table || needsAccount} onClick={send}>
           Enviar ({count})
         </button>
       </header>
@@ -224,6 +248,7 @@ export function OrderScreen() {
         {notices.map((n) => (
           <div key={n.id} className="banner danger notice">
             <span>{n.message}</span>
+            {n.where && <span className="small">{n.where}</span>}
             <button type="button" className="btn" aria-label="Cerrar aviso" onClick={() => dismissNotice(n.id)}>
               ✕
             </button>
@@ -284,9 +309,21 @@ export function OrderScreen() {
                     {l.note && <span className="muted small">{l.note}</span>}
                     <span>{formatCOP(draftLineTotal(l))}</span>
                   </button>
-                  <button type="button" className="btn" aria-label={`Editar ${name}`} onClick={() => openLine(i)}>
-                    ⋯
-                  </button>
+                  {products.has(l.productId) ? (
+                    <button type="button" className="btn" aria-label={`Editar ${name}`} onClick={() => openLine(i)}>
+                      ⋯
+                    </button>
+                  ) : (
+                    // The product no longer exists in the menu: the line can only be removed.
+                    <button
+                      type="button"
+                      className="btn danger"
+                      aria-label={`Quitar ${name}`}
+                      onClick={() => updateLines((ls) => replaceLine(ls, i, null))}
+                    >
+                      ✕
+                    </button>
+                  )}
                 </div>
               );
             })}

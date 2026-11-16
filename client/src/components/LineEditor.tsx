@@ -16,7 +16,10 @@ interface Props {
 export function LineEditor({ product, modifiers, line, existing, onSave, onRemove, onClose }: Props) {
   const [qty, setQty] = useState(line.qty);
   const [note, setNote] = useState(line.note);
-  const [ids, setIds] = useState<number[]>(line.modifierIds);
+  const [ids, setIds] = useState<number[]>(() =>
+    // Drop modifiers that were deleted from the menu (a restored order may still carry them).
+    line.modifierIds.filter((id) => modifiers.some((m) => m.id === id)),
+  );
 
   const toggle = (id: number) => setIds((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
   const total = lineTotal({

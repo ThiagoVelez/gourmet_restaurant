@@ -142,6 +142,10 @@ export interface Notice {
   tableId: number;
   tableName: string;
   message: string;
+  /** Where the restored lines are, e.g. "Pedido devuelto a Barra · Pedro". */
+  where?: string;
+  /** Order-screen URL that shows the restored draft. */
+  path?: string;
 }
 const isNotices = (v: unknown): v is Notice[] => Array.isArray(v);
 const NO_NOTICES: Notice[] = [];
@@ -166,9 +170,35 @@ export function useNotices(): Notice[] {
   return useSyncExternalStore(subscribe, readNotices);
 }
 
+/** Names of `?nueva=` drafts with lines for this table (e.g. orders restored from a closed account). */
+export function newAccountDrafts(tableId: number): string[] {
+  const prefix = draftKey(tableId, 'new:');
+  const keys = new Set<string>(memory.keys());
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k) keys.add(k);
+    }
+  } catch {
+    /* unreadable storage: memory only */
+  }
+  return [...keys]
+    .filter((k) => k.startsWith(prefix) && readDraft(k).length > 0)
+    .map((k) => k.slice(prefix.length))
+    .sort((x, y) => x.localeCompare(y, 'es'));
+}
+
 // ---------- outbox rejections ----------
 
-const RESTORE_CODES = new Set(['AGOTADO', 'TURNO_CERRADO', 'CUENTA_CERRADA']);
+/** What the order screen knew at send time; travels in the outbox with the request (the server ignores it). */
+export interface RestoreInfo {
+  multiple: boolean;
+  accountName: string | null;
+}
+export type QueuedRequest = SendRequest & { restore?: RestoreInfo };
+
+export const RECOVERED_ACCOUNT_NAME = 'Cuenta recuperada';
+const ACCOUNT_GONE = new Set(['CUENTA_CERRADA', 'CUENTA_NO_ENCONTRADA']);
 
 export function rejectionMessage(err: ApiError): string {
   if (err.code === 'AGOTADO') {
@@ -176,15 +206,44 @@ export function rejectionMessage(err: ApiError): string {
     return names.length ? `Agotado: ${names.join(', ')}` : 'Agotado';
   }
   if (err.code === 'TURNO_CERRADO') return 'Turno cerrado';
-  return 'Cuenta cerrada';
+  if (err.code === 'CUENTA_CERRADA') return 'Cuenta cerrada';
+  return `Pedido rechazado (${err.code})`;
 }
 
-/** Puts a refused order back into its draft (merged with what is there) and leaves a notice. */
-export function handleRejection(req: SendRequest, err: ApiError): void {
-  if (!RESTORE_CODES.has(err.code)) return;
-  const key = draftKey(req.tableId, accountKeyOf(req));
+/** The draft a refused order goes back to: always one the waiter can reach from the floor plan. */
+function restoreTarget(req: QueuedRequest, err: ApiError): { accountKey: string; label: string | null; path: string } {
+  const base = `/mesas/${req.tableId}`;
+  const nueva = (name: string) => ({
+    accountKey: `new:${name}`,
+    label: name,
+    path: `${base}?nueva=${encodeURIComponent(name)}`,
+  });
+  const main = { accountKey: 'main', label: null, path: base };
+  if (req.accountId !== undefined && !ACCOUNT_GONE.has(err.code)) {
+    return { accountKey: String(req.accountId), label: req.restore?.accountName ?? null, path: `${base}?cuenta=${req.accountId}` };
+  }
+  if (req.accountName !== undefined) return nueva(req.accountName);
+  if (req.accountId !== undefined) {
+    // The account is closed: a normal table starts a new one; a multiple table re-creates it by name.
+    if (req.restore && !req.restore.multiple) return main;
+    return nueva(req.restore?.accountName?.trim() || RECOVERED_ACCOUNT_NAME);
+  }
+  return main;
+}
+
+/** Every refused order goes back into a reachable draft (merged with what is there) with a notice. */
+export function handleRejection(req: QueuedRequest, err: ApiError): void {
+  const target = restoreTarget(req, err);
+  const key = draftKey(req.tableId, target.accountKey);
   writeDraft(key, mergeLines(readDraft(key), req.lines));
-  addNotice({ id: req.requestId, tableId: req.tableId, tableName: req.tableName, message: rejectionMessage(err) });
+  addNotice({
+    id: req.requestId,
+    tableId: req.tableId,
+    tableName: req.tableName,
+    message: rejectionMessage(err),
+    where: `Pedido devuelto a ${req.tableName}${target.label ? ` · ${target.label}` : ''}`,
+    path: target.path,
+  });
   if (err.code === 'TURNO_CERRADO') void refreshShift();
 }
 
