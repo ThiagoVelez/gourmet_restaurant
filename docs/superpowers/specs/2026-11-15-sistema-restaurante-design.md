@@ -116,6 +116,11 @@ internet en pleno turno.
 - **Administrador / Dueño**: entran con usuario y contraseña *(decisión de Claude)*. Todo lo
   anterior más: abrir/cerrar turno, cobrar, anular productos enviados, gestionar menú,
   mesas, impresoras, usuarios, ver dashboard completo.
+- **Registro de meseros** (decisión del autor): dueño/admin registran al mesero solo con su
+  **nombre**; el sistema le **asigna automáticamente un PIN** de 4 dígitos único, que se
+  muestra una vez al admin para entregárselo (con opción de imprimirlo en la impresora de
+  caja). Si el mesero lo olvida, dueño/admin pueden **generar un PIN nuevo**. El sistema no
+  asigna PINs triviales (0000, 1234, 1111…) *(decisión de Claude)*.
 - Dueño y Administrador tienen los mismos permisos en Fase 1 *(decisión de Claude)*; la
   diferencia es solo nominal (el dueño puede crear administradores).
 

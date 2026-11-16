@@ -157,10 +157,10 @@ Order lines copy `name`, `unit_price`, `tax_kind`, `target` and modifier names/p
   - `GET /api/login/waiters` (no auth) → `[{ id, name }]` active waiters, for the tap-your-name login screen.
   - `POST /api/logout`, `GET /api/me`.
   - Hooks: `authenticate` (Bearer token → `req.user`, else `401 NO_AUTENTICADO`), `requireRole(...roles)` (else `403 SIN_PERMISO`).
-  - Admin endpoints (dueño/admin): `GET/POST/PUT /api/users` with `{ name, role, pin? , username?, password? }`; PIN must match `/^\d{4}$/` (`400 PIN_INVALIDO`), PIN unique among active waiters (`409 PIN_REPETIDO`); only `dueno` may create role `admin` or `dueno`.
+  - Admin endpoints (dueño/admin): `GET/PUT /api/users`; `POST /api/users` with `{ name, role }` (+ `username`, `password` for admin/dueño). **Waiters are registered with name only:** the server generates the PIN with `generatePin(db): string` — random 4 digits via `crypto.randomInt`, unique among active waiters, excluding trivial PINs (all-same digits like `1111`, and the sequences `0123`, `1234`, `2345`, `3456`, `4567`, `5678`, `6789`, `9876`, `8765`, `7654`, `6543`, `5432`, `4321`, `3210`). Response includes `pin` in plaintext **only on creation**. `POST /api/users/:id/reset-pin` → `{ pin }` with a new generated PIN. `POST /api/users/:id/print-pin` prints a small ticket "Nombre / PIN" to the `bar` printer (body `{ pin }`, since PINs are stored hashed). Only `dueno` may create role `admin` or `dueno`. Empty name → `400 NOMBRE_INVALIDO`.
   - CLI: `npm run setup -w server -- --name "Nombre" --username dueno --password <x>` creates the first dueño if none exists.
 
-- [ ] **Step 1:** Tests: waiter logs in with correct PIN → token works on `/api/me`; wrong PIN → 401; admin creating an `admin` → 403, dueño → 201; PIN `"12a4"` → 400 `PIN_INVALIDO`; duplicate PIN → 409; mesero calling `POST /api/users` → 403; deactivated user's token stops working.
+- [ ] **Step 1:** Tests: admin creates waiter `{name:'Santiago', role:'mesero'}` → 201 with `pin` matching `/^\d{4}$/`; that waiter logs in with it → token works on `/api/me`; wrong PIN → 401; `GET /api/users` never returns `pin`; `reset-pin` returns a different PIN and the old one stops working; `generatePin` with `crypto.randomInt` stubbed to return `1234` then `4821` returns `4821`; stubbed to return an existing waiter's PIN then another → returns the other; admin creating an `admin` → 403, dueño → 201; mesero calling `POST /api/users` → 403; deactivated user's token stops working.
 - [ ] **Step 2:** Run → FAIL. **Step 3:** Implement; complete `makeTestApp().as(role)`. **Step 4:** Run → PASS.
 - [ ] **Step 5:** Commit `feat(server): users, PIN/password login, roles`.
 
@@ -456,9 +456,9 @@ Order lines copy `name`, `unit_price`, `tax_kind`, `target` and modifier names/p
   - Menú: categories (name, order, destino Cocina/Bar) and products (name, description, price, tax select, category, available toggle, favorite toggle, destino override, photo upload from camera/gallery via `<input type="file" accept="image/*" capture>`), modifiers per product.
   - Mesas: edit mode with drag-and-drop on the grid → `PUT /api/tables/layout`; add/rename/delete; flags múltiple and tipo.
   - Impresoras: Cocina and Bar/Caja host+port, "Imprimir prueba", live status.
-  - Usuarios: list, create waiter (name + PIN), create admin (dueño only), deactivate.
+  - Usuarios: list; **Registrar mesero** asks only the name, then shows the assigned PIN in large digits once ("Entrégale este PIN a Santiago: 4821") with **Imprimir** (calls `print-pin`); **Nuevo PIN** per waiter (confirm, then same display); create admin (dueño only); deactivate.
   - Turno: **Abrir turno** with base de caja; **Cerrar turno** shows `MESAS_ABIERTAS` list if rejected, otherwise the summary; QR code with the server URL for waiters' phones.
-- [ ] **Step 1:** Tests: creating a product posts `price` as integer from input "45.000"; close shift 409 lists "MESA 5"; mesero navigating to `/admin` is redirected to `/mesas`.
+- [ ] **Step 1:** Tests: creating a product posts `price` as integer from input "45.000"; registering waiter "Santiago" posts `{name:'Santiago', role:'mesero'}` and displays the returned PIN `4821`; close shift 409 lists "MESA 5"; mesero navigating to `/admin` is redirected to `/mesas`.
 - [ ] **Step 2–4:** FAIL → implement → PASS.
 - [ ] **Step 5:** Commit `feat(client): administration screens`.
 
