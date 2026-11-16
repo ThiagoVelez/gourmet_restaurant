@@ -346,3 +346,44 @@ describe('shift guard', () => {
     expect((await t.admin.post('/api/accounts/1/receipt/reprint')).json().error).toBe('TURNO_CERRADO');
   });
 });
+
+describe('GET /api/accounts/paid?shift=current', () => {
+  it("lists the current shift's paid accounts with payments, newest first", async () => {
+    const t = await setup();
+    const a = await t.send('MESA 1', [t.line(t.churrasco, 2)]);
+    const b = await t.send('MESA 4', [t.line(t.cerveza)]);
+    const voided = await t.send('MESA 6', [t.line(t.cerveza)]);
+    const open = await t.send('MESA 2', [t.line(t.cerveza)]);
+    const cortesia = await t.send('Consumo personal', [t.line(t.cerveza)]);
+    t.clock.set(new Date('2026-01-01T13:00:00-05:00'));
+    await t.admin.post(`/api/accounts/${a.accountId}/charge`, {
+      payments: [
+        { method: 'efectivo', amount: 50000 },
+        { method: 'tarjeta', amount: 48333 },
+      ],
+      tip: 8333,
+    });
+    t.clock.set(new Date('2026-01-01T14:00:00-05:00'));
+    t.db.prepare("UPDATE accounts SET name = 'Pedro' WHERE id = ?").run(b.accountId);
+    await t.admin.post(`/api/accounts/${b.accountId}/charge`, { payments: [{ method: 'transferencia', amount: 9000 }], tip: 0 });
+    await t.admin.post(`/api/lines/${voided.lineIds[0]}/void`);
+    await t.admin.post(`/api/accounts/${voided.accountId}/charge`, { payments: [], tip: 0 });
+    await t.admin.post(`/api/accounts/${cortesia.accountId}/charge`, { payments: [], tip: 0 });
+
+    const res = await t.admin.get('/api/accounts/paid?shift=current');
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual([
+      { id: b.accountId, tableName: 'MESA 4', accountName: 'Pedro', total: 9000, tip: 0, paidAt: new Date('2026-01-01T14:00:00-05:00').toISOString() },
+      { id: a.accountId, tableName: 'MESA 1', accountName: null, total: 90000, tip: 8333, paidAt: new Date('2026-01-01T13:00:00-05:00').toISOString() },
+    ]);
+    expect(t.account(open.accountId).status).toBe('abierta');
+  });
+
+  it('guards: mesero 403, closed shift 409, bad shift param 400', async () => {
+    const t = await setup();
+    expect((await t.mesero.get('/api/accounts/paid?shift=current')).statusCode).toBe(403);
+    expect((await t.admin.get('/api/accounts/paid')).json().error).toBe('DATOS_INVALIDOS');
+    const closed = await setup({ openShift: false });
+    expect((await closed.admin.get('/api/accounts/paid?shift=current')).json().error).toBe('TURNO_CERRADO');
+  });
+});

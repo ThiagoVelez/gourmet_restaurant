@@ -197,6 +197,31 @@ export function chargeAccount(
   })();
 }
 
+export interface PaidAccount {
+  id: number;
+  tableName: string;
+  accountName: string | null;
+  total: number;
+  tip: number;
+  paidAt: string;
+}
+
+/** Accounts paid (with at least one payment) in the given shift, newest first. */
+export function paidAccounts(db: Db, shiftId: number): PaidAccount[] {
+  return db
+    .prepare(
+      `SELECT a.id, t.name AS tableName, a.name AS accountName,
+              SUM(p.amount) - SUM(p.tip) AS total, SUM(p.tip) AS tip, MIN(p.paid_at) AS paidAt
+       FROM accounts a
+       JOIN payments p ON p.account_id = a.id
+       JOIN tables t ON t.id = a.table_id
+       WHERE a.status = 'pagada' AND p.shift_id = ?
+       GROUP BY a.id
+       ORDER BY paidAt DESC, a.id DESC`,
+    )
+    .all(shiftId) as PaidAccount[];
+}
+
 export function reprintReceipt(db: Db, accountId: number, now: Date): { receiptJobId: number } {
   const account = getAccountRow(db, accountId);
   if (account.status !== 'pagada') throw new AppError(409, 'CUENTA_NO_PAGADA');
