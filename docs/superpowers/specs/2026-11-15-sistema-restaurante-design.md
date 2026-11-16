@@ -121,9 +121,9 @@ internet en pleno turno.
   muestra una vez al admin para entregárselo (con opción de imprimirlo en la impresora de
   caja). Si el mesero lo olvida, dueño/admin pueden **generar un PIN nuevo**. El sistema no
   asigna PINs triviales (0000, 1234, 1111…) *(decisión de Claude)*.
-- **Cajero** (decisión del autor): es una persona distinta del dueño, con los mismos
-  permisos que el administrador. Se registra como usuario Administrador (en la interfaz se
-  muestra como "Administrador / Cajero"). Cada cobro y cierre de turno registra quién lo hizo.
+- **Cajero = Administrador** (decisión del autor): el administrador es quien atiende la caja
+  en el local; el dueño es otra persona. En la interfaz el rol se muestra como
+  "Administrador / Cajero". Cada cobro y cierre de turno registra quién lo hizo.
   El dueño normalmente no está en el local y supervisa (Fase 2 le permitirá hacerlo desde fuera).
 - Dueño y Administrador tienen los mismos permisos en Fase 1 *(decisión de Claude)*; la
   diferencia es solo nominal (el dueño puede crear administradores).
