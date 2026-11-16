@@ -1,8 +1,14 @@
 {
   "name": "gourmet-restaurant",
   "private": true,
-  "workspaces": ["shared", "server"],
+  "workspaces": [
+    "shared",
+    "server"
+  ],
   "scripts": {
+    "start": "npm run start -w server",
+    "build": "npm run build -w client --if-present",
+    "setup": "npm run setup -w server --",
     "test": "npm test --workspaces --if-present"
   },
   "devDependencies": {
