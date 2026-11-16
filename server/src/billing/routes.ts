@@ -1,0 +1,36 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { AppError } from '../http/errors';
+import { authenticate, requireOpenShift, requireRole } from '../http/auth';
+import { chargeAccount, getBill, parseChargeInput, parseSplitInput, reprintReceipt, splitAccount } from './service';
+
+const idParam = (req: FastifyRequest): number => {
+  const id = Number((req.params as { id: string }).id);
+  if (!Number.isInteger(id)) throw new AppError(400, 'DATOS_INVALIDOS');
+  return id;
+};
+
+export async function registerBillingRoutes(app: FastifyInstance): Promise<void> {
+  const db = app.deps.db;
+  const guarded = [authenticate, requireOpenShift];
+  const adminGuarded = [authenticate, requireRole('dueno', 'admin'), requireOpenShift];
+
+  app.get('/api/accounts/:id/bill', { preHandler: guarded }, async (req) => getBill(db, idParam(req)));
+
+  app.post('/api/accounts/:id/split', { preHandler: guarded }, async (req) => {
+    const input = parseSplitInput(req.body);
+    const result = splitAccount(db, idParam(req), input, app.deps.now());
+    app.hub.broadcast('tables');
+    return result;
+  });
+
+  app.post('/api/accounts/:id/charge', { preHandler: adminGuarded }, async (req) => {
+    const input = parseChargeInput(req.body);
+    const result = chargeAccount(db, idParam(req), input, req.user!, app.deps.now());
+    app.hub.broadcast('tables');
+    return result;
+  });
+
+  app.post('/api/accounts/:id/receipt/reprint', { preHandler: adminGuarded }, async (req) =>
+    reprintReceipt(db, idParam(req), app.deps.now()),
+  );
+}

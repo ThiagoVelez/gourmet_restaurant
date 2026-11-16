@@ -38,7 +38,7 @@ export interface SendResult {
 }
 export type AccountDetail = Account & { lines: OrderLine[]; totals: Totals };
 
-interface AccountRow {
+export interface AccountRow {
   id: number;
   table_id: number;
   name: string | null;
@@ -48,7 +48,7 @@ interface AccountRow {
   parent_account_id: number | null;
   shift_id: number;
 }
-interface LineRow {
+export interface LineRow {
   id: number;
   account_id: number;
   product_id: number;
@@ -123,24 +123,24 @@ export function parseSendInput(body: unknown): SendInput {
   };
 }
 
-function userName(db: Db, id: number): string {
+export function userName(db: Db, id: number): string {
   const row = db.prepare('SELECT name FROM users WHERE id = ?').get(id) as { name: string } | undefined;
   return row?.name ?? '';
 }
 
-function getAccountRow(db: Db, id: number): AccountRow {
+export function getAccountRow(db: Db, id: number): AccountRow {
   const row = db.prepare('SELECT * FROM accounts WHERE id = ?').get(id) as AccountRow | undefined;
   if (!row) throw new AppError(404, 'CUENTA_NO_ENCONTRADA');
   return row;
 }
 
-function getOpenAccountRow(db: Db, id: number): AccountRow {
+export function getOpenAccountRow(db: Db, id: number): AccountRow {
   const row = getAccountRow(db, id);
   if (row.status !== 'abierta' && row.status !== 'precuenta') throw new AppError(409, 'CUENTA_CERRADA');
   return row;
 }
 
-function accountLines(db: Db, accountId: number): OrderLine[] {
+export function accountLines(db: Db, accountId: number): OrderLine[] {
   return (db.prepare('SELECT * FROM order_lines WHERE account_id = ? ORDER BY id').all(accountId) as LineRow[]).map(
     toLine,
   );
@@ -302,7 +302,7 @@ export function voidLine(db: Db, lineId: number, user: AuthUser, now: Date): Ord
 }
 
 /** Table row even if it was soft-deleted (an account can outlive its table's active flag). */
-function getTableAny(db: Db, id: number): { name: string; multiple: boolean } {
+export function getTableAny(db: Db, id: number): { name: string; multiple: boolean } {
   const row = db.prepare('SELECT name, multiple FROM tables WHERE id = ?').get(id) as
     | { name: string; multiple: number }
     | undefined;
