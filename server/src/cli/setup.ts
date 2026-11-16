@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { openDb } from '../db/db';
 import { createOwner } from '../users/service';
+import { seedDefaultTables } from '../tables/service';
 import { defaultDataDir } from '../config';
 
 export { createOwner };
@@ -20,6 +21,7 @@ function main(): void {
   const db = openDb(`${dir}/restaurante.sqlite`);
   try {
     createOwner(db, { name: values.name, username: values.username, password: values.password });
+    seedDefaultTables(db);
     console.log(`Dueño "${values.name}" creado.`);
   } catch (e) {
     console.error((e as Error).message);

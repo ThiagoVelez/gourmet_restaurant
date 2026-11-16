@@ -6,6 +6,7 @@ import { Hub } from './realtime';
 import { registerUserRoutes } from './users/routes';
 import { registerShiftRoutes } from './shift/routes';
 import { registerMenuRoutes } from './menu/routes';
+import { registerTableRoutes } from './tables/routes';
 
 export interface Deps {
   db: Db;
@@ -50,6 +51,7 @@ export async function buildApp(deps: Deps): Promise<FastifyInstance> {
   await registerUserRoutes(app);
   await registerShiftRoutes(app);
   await registerMenuRoutes(app);
+  await registerTableRoutes(app);
 
   return app;
 }
