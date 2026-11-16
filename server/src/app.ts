@@ -10,6 +10,7 @@ import { registerTableRoutes } from './tables/routes';
 import { registerPrintingRoutes } from './printing/routes';
 import { registerOrderRoutes } from './orders/routes';
 import { registerBillingRoutes } from './billing/routes';
+import { registerReservationRoutes } from './reservations/routes';
 import { createPrintWorker, type PrintWorker } from './printing/queue';
 import type { PrinterDriver } from './printing/driver';
 
@@ -64,6 +65,7 @@ export async function buildApp(deps: Deps): Promise<FastifyInstance> {
   await registerPrintingRoutes(app);
   await registerOrderRoutes(app);
   await registerBillingRoutes(app);
+  await registerReservationRoutes(app);
 
   return app;
 }

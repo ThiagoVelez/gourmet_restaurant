@@ -156,7 +156,7 @@ export function floorState(db: Db, now: Date, upcoming: UpcomingFn = () => null)
   return tables.map((t) => {
     const accs = byTable.get(t.id) ?? [];
     const total = accs.reduce((s, a) => s + a.total, 0);
-    const reservation = accs.length === 0 ? upcoming(t.id, now) : null;
+    const reservation = upcoming(t.id, now);
     let state: TableState = 'libre';
     if (accs.some((a) => a.status === 'precuenta')) state = 'precuenta';
     else if (accs.length > 0) state = 'ocupada';

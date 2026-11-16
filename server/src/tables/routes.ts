@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { AppError } from '../http/errors';
 import { authenticate, requireRole } from '../http/auth';
+import { upcomingReservation } from '../reservations/service';
 import { validName } from '../menu/service';
 import {
   createTable,
@@ -20,7 +21,9 @@ export async function registerTableRoutes(app: FastifyInstance): Promise<void> {
   const db = app.deps.db;
   const adminOnly = [authenticate, requireRole('dueno', 'admin')];
 
-  app.get('/api/floor', { preHandler: [authenticate] }, async () => floorState(db, app.deps.now()));
+  app.get('/api/floor', { preHandler: [authenticate] }, async () =>
+    floorState(db, app.deps.now(), (tableId, now) => upcomingReservation(db, tableId, now)),
+  );
 
   app.post('/api/tables', { preHandler: adminOnly }, async (req, reply) => {
     const b = bodyOf(req);
