@@ -6,7 +6,7 @@ import { outbox } from '../outbox';
 
 export type PrinterStatus = Record<'cocina' | 'bar', 'ok' | 'sin_conexion' | 'sin_configurar'>;
 
-export function Header({ printers }: { printers: PrinterStatus | null }) {
+export function Header({ printers, title = 'Mesas' }: { printers: PrinterStatus | null; title?: string }) {
   const { user, logout } = useSession();
   const connection = useConnection();
   const [open, setOpen] = useState(false);
@@ -23,7 +23,7 @@ export function Header({ printers }: { printers: PrinterStatus | null }) {
   return (
     <header className="floor-header">
       <div className="topbar">
-        <h1>Mesas</h1>
+        <h1>{title}</h1>
         <span className="muted">{user?.name}</span>
         <button type="button" className="btn" aria-label="Menú" aria-expanded={open} onClick={() => setOpen(!open)}>
           ☰
