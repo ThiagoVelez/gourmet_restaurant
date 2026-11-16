@@ -1,7 +1,7 @@
 # Sistema de restaurante (POS para meseros, cocina y administración) — Diseño
 
 Fecha: 2026-11-15
-Estado: borrador para aprobación
+Estado: listo para aprobación
 
 ## 1. Intención y el porqué
 
@@ -98,12 +98,21 @@ internet en pleno turno.
   meseros ven "Esperando apertura del turno" y no pueden tomar pedidos. Cierre de turno al
   final del día con resumen.
 - Fases: 1 (operación), 2 (nube), 3 (facturación electrónica).
+- **Cobro en caja**: cuando el cliente paga, el mesero lleva el dinero a la caja y ahí se
+  registra el pago. Los meseros no registran pagos desde su celular.
+- **Mesas compartidas**: cualquier mesero puede agregar productos a una mesa abierta por otro.
+- **Dividir la cuenta** entre comensales: por productos individuales o agrupando productos
+  (como en Loggro).
+- **Extras/adiciones con precio** asociadas a un plato (p. ej. "+ queso"), que se cobran y
+  salen en la comanda junto al plato.
+- Los celulares de los meseros son **personales** (no del restaurante).
 
 ## 6. Diseño funcional
 
 ### 6.1 Roles y acceso
 - **Mesero**: entra con **PIN de 4 dígitos** *(decisión de Claude)*. Puede: ver plano,
-  tomar pedidos, enviar comandas, pedir precuenta, crear/editar reservas, ver sus ventas.
+  tomar pedidos (también en mesas abiertas por otros meseros), enviar comandas, pedir
+  precuenta, dividir la cuenta, crear/editar reservas, ver sus ventas. No registra pagos.
 - **Administrador / Dueño**: entran con usuario y contraseña *(decisión de Claude)*. Todo lo
   anterior más: abrir/cerrar turno, cobrar, anular productos enviados, gestionar menú,
   mesas, impresoras, usuarios, ver dashboard completo.
@@ -115,16 +124,24 @@ internet en pleno turno.
 - Abrir turno: dueño/admin, con base de caja opcional (monto en efectivo).
 - Con turno cerrado, los meseros ven la pantalla de espera; la app se actualiza sola cuando
   se abre (no hay que recargar).
-- Cerrar turno: no se permite si hay mesas con cuenta abierta; la app lista cuáles.
-  Al cerrar se genera el resumen del turno: ventas totales, por mesero, por medio de pago,
-  propinas, base de caja y efectivo esperado. Se puede imprimir en la impresora de caja.
+- Cerrar turno: no se permite si hay mesas con cuenta abierta (excepto "Domicilio por
+  pagar"); la app lista cuáles. Al cerrar se genera el resumen del turno: ventas totales,
+  por mesero, por medio de pago, propinas por mesero, cortesías, base de caja y efectivo
+  esperado en caja. Se puede imprimir en la impresora de caja.
 - Todas las ventas quedan asociadas al turno en que se hicieron.
 
 ### 6.3 Plano de mesas
 - Mesas posicionadas en una cuadrícula; dueño/admin las crean, nombran y ubican
   (arrastrar en modo edición) *(decisión de Claude: cuadrícula con arrastrar)*.
 - Mesas especiales iguales a Loggro: Caja, Domicilio, Domicilio por pagar, Mesa extra,
-  Consumo personal; son mesas normales con un nombre, sin lógica distinta en Fase 1.
+  Consumo personal. *(Decisiones de Claude:)*
+  - Cualquier mesa marcada como "múltiple" (por defecto Caja, Domicilio, Domicilio por
+    pagar, Mesa extra) puede tener **varias cuentas abiertas a la vez**, cada una con un
+    nombre (p. ej. "Domicilio – Calle 10"). Las mesas normales tienen una cuenta.
+  - "Domicilio por pagar" es la única cuya cuenta puede **pasar al turno siguiente**; no
+    bloquea el cierre de turno y aparece en el resumen como pendiente.
+  - "Consumo personal" (comida del personal) se registra como **cortesía**: no suma a
+    ventas ni propinas y aparece aparte en reportes.
 - Estados con color: libre (gris), ocupada (verde, con total), **reservada próximamente**
   (amarillo, con nombre y hora; desde 1 hora antes de la reserva), precuenta pedida
   (azul) *(colores amarillo y azul: decisión de Claude)*.
@@ -138,11 +155,17 @@ internet en pleno turno.
 
 Detalles:
 - Mantener presionado un producto (o tocar la línea en el resumen) permite: cambiar
-  cantidad, agregar nota ("sin cebolla", "término medio").
+  cantidad, agregar nota ("sin cebolla", "término medio") y agregar **adiciones**.
+- **Adiciones (extras)**: cada producto puede tener una lista de adiciones con precio
+  (p. ej. "+ queso $3.000"), definidas por dueño/admin. Una adición suma su precio a la
+  línea del plato y sale en la comanda debajo de su plato, en la misma impresora.
+  Las adiciones son opcionales y no agregan toques si no se usan.
 - Lo ya enviado queda bloqueado; un nuevo envío imprime **solo lo nuevo**.
 - Quitar un producto ya enviado (anulación) requiere dueño/admin y se imprime una comanda
   de anulación en el destino correspondiente *(decisión de Claude)*.
-- El mesero que abre la mesa queda como responsable de la venta *(decisión de Claude)*.
+- Cualquier mesero puede agregar productos a una mesa abierta por otro (decisión del autor).
+  La venta y la propina se acreditan al mesero que abrió la mesa *(decisión de Claude)*;
+  cada línea guarda qué mesero la agregó, para auditoría.
 - Se puede mover la cuenta de una mesa a otra *(decisión de Claude)*.
 
 ### 6.5 Comandas e impresión
@@ -156,13 +179,25 @@ Detalles:
 - **Precuenta**: el mesero puede imprimir la cuenta de la mesa en la impresora de caja.
 
 ### 6.6 Cobro
-- Cobra dueño/admin *(decisión de Claude, ver preguntas abiertas)*.
+- **El cobro se registra en caja** (decisión del autor): el mesero recibe el dinero en la
+  mesa y lo lleva a la caja, donde dueño/admin registran el pago. Desde el plano, la mesa
+  queda en azul ("precuenta pedida") hasta que caja la cobra.
+- **Dividir la cuenta** (decisión del autor): antes de cobrar, la cuenta de una mesa se puede
+  dividir en varias subcuentas, moviendo productos individuales o grupos de productos a cada
+  una (incluso partiendo cantidades: 3 cervezas → 2 y 1). Cada subcuenta tiene su precuenta,
+  su propina y su cobro. Mesero y caja pueden dividir.
 - Medios de pago: efectivo, tarjeta, transferencia (Nequi/Daviplata/otros). Se permite
   dividir el pago entre varios medios.
 - Propina voluntaria sugerida del 10 %, editable o eliminable (como es costumbre en
   Colombia) *(decisión de Claude)*.
+- **Impuestos** *(decisión de Claude; confirmar con el dueño)*: los precios del menú
+  **incluyen** el impuesto. Cada producto tiene una tarifa configurable (impoconsumo 8 %,
+  IVA 19 % o exento; por defecto impoconsumo 8 %). La propina se calcula sobre el subtotal
+  **sin impuesto**. Recibos y reportes muestran base, impuesto y propina por separado; se
+  guardan los tres valores por venta para que la Fase 3 no requiera migración.
 - Al cobrar, la mesa vuelve a libre y la venta queda registrada en el turno.
 - Se imprime un recibo (no es factura electrónica en Fase 1).
+- Todo se guarda en pesos enteros (sin decimales); el redondeo de impuestos es por línea.
 
 ### 6.7 Menú (administración)
 - Categorías: nombre, orden, destino de impresión.
@@ -191,15 +226,19 @@ Detalles:
 - **Servidor local**: Node.js + TypeScript, Fastify, base de datos **SQLite** (archivo en el
   computador del local, con copias de seguridad diarias automáticas a una carpeta).
 - **Tiempo real**: WebSocket para el plano de mesas, turno, reservas y estado de impresoras.
-- **Cliente**: React + TypeScript + Vite como **PWA** instalable; diseño pensado primero
+- **Cliente**: React + TypeScript + Vite (app web; ver acceso abajo); diseño pensado primero
   para celular, usable también en tablet/PC para administración.
 - **Impresión**: ESC/POS por TCP (puerto 9100) a las impresoras de red, desde el servidor.
 - **Resiliencia de red (wifi del local)**: cada envío de pedido lleva un identificador único
   (idempotencia) para que un reintento no duplique comandas; si el celular pierde el wifi un
   momento, el pedido queda en cola en el teléfono y se envía solo al reconectar, mostrando
   "pendiente de envío". La app se reconecta sola al WebSocket; nunca hay que reiniciarla.
-- **Acceso**: los celulares entran por la IP o nombre local del servidor
-  (p. ej. `http://restaurante.local`).
+- **Acceso desde celulares personales**: los meseros abren la app en el navegador por el
+  wifi del local usando la **IP fija** del servidor (p. ej. `http://192.168.1.50`; se
+  muestra como código QR en la pantalla de caja) y la guardan como ícono en la pantalla de
+  inicio. No se instala nada en los celulares. Como es HTTP en red local (sin service
+  worker), la cola de pedidos pendientes se guarda en `localStorage`. Mejora futura
+  opcional: dominio propio con certificado para tener PWA instalable completa.
 - **Instalación**: un instalador o script que deja el servidor arrancando solo al encender
   el computador.
 - **Pruebas**: pruebas automáticas del servidor (pedidos, comandas, turnos, reservas) y del
