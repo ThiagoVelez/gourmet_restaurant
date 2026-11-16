@@ -6,6 +6,7 @@ import { FloorPlan } from './screens/FloorPlan';
 import { OrderScreen } from './screens/OrderScreen';
 import { SplitBill } from './screens/SplitBill';
 import { Caja } from './screens/Caja';
+import { Dashboard } from './screens/Dashboard';
 import { Reservations } from './screens/Reservations';
 import { ChargeAccount } from './screens/ChargeAccount';
 import { AdminHome } from './screens/admin/AdminHome';
@@ -43,6 +44,7 @@ export function App() {
         <Route path="/mesas" element={<FloorPlan />} />
         <Route path="/mesas/:tableId" element={<OrderScreen />} />
         <Route path="/mesas/:tableId/dividir" element={<SplitBill />} />
+        <Route path="/ventas" element={<Dashboard />} />
         <Route path="/reservas" element={<Reservations />} />
         <Route element={<RequireAdmin />}>
           <Route path="/caja" element={<Caja />} />

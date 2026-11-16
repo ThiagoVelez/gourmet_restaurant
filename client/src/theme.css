@@ -204,3 +204,12 @@ button, input, select { min-height: var(--touch-min); }
 .ticket-preview { width: 42ch; max-width: 100%; margin: 8px auto; padding: 12px; background: #fff; color: #000; font-family: ui-monospace, 'Courier New', monospace; font-size: 0.85rem; border: 1px dashed var(--border); overflow: hidden; white-space: pre-wrap; }
 .ticket-center { text-align: center; }
 .ticket-logo { display: block; max-width: 60%; max-height: 120px; margin: 0 auto 4px; object-fit: contain; filter: grayscale(1); }
+.chips { display: flex; gap: 8px; margin: 12px 0; flex-wrap: wrap; }
+.chip.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+.stat-tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.stat-tile { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 12px; display: flex; flex-direction: column; }
+.stat-tile strong { font-size: 1.4rem; }
+.dash-section { margin-top: 16px; }
+.bar-row { margin: 6px 0; }
+.bar-track { height: 10px; background: var(--border); border-radius: 5px; overflow: hidden; }
+.bar-fill { height: 100%; background: var(--primary); }

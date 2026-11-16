@@ -5,7 +5,7 @@ import { api, ApiError, NetworkError } from '../api';
 import { useRealtime } from '../realtime';
 import { useSession } from '../state/session';
 import type { FloorTable } from './FloorPlan';
-import { parseAmount } from '../money';
+import { METHOD_LABELS, parseAmount } from '../money';
 
 interface Bill {
   lines: OrderLine[];
@@ -16,12 +16,6 @@ interface PaymentRow {
   method: PaymentMethod;
   amount: string;
 }
-
-export const METHOD_LABELS: Record<PaymentMethod, string> = {
-  efectivo: 'Efectivo',
-  tarjeta: 'Tarjeta',
-  transferencia: 'Transferencia',
-};
 
 /** Spanish message for a billing API error. `paid` is the sum sent, for PAGO_NO_CUADRA. */
 export function billingError(err: unknown, paid = 0): string {

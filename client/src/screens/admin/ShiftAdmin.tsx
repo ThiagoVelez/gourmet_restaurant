@@ -3,8 +3,7 @@ import { toDataURL } from 'qrcode';
 import { formatCOP, type PaymentMethod, type Shift } from '@resto/shared';
 import { api, ApiError } from '../../api';
 import { useRealtime } from '../../realtime';
-import { isAmount, parseAmount } from '../../money';
-import { METHOD_LABELS } from '../ChargeAccount';
+import { isAmount, METHOD_LABELS, parseAmount } from '../../money';
 import { AdminTopbar } from './AdminHome';
 import { adminError } from './common';
 
