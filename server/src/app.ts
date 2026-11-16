@@ -4,6 +4,7 @@ import type { Db } from './db/db';
 import { AppError } from './http/errors';
 import { Hub } from './realtime';
 import { registerUserRoutes } from './users/routes';
+import { registerShiftRoutes } from './shift/routes';
 
 export interface Deps {
   db: Db;
@@ -46,6 +47,7 @@ export async function buildApp(deps: Deps): Promise<FastifyInstance> {
   app.get('/api/health', async () => ({ ok: true }));
 
   await registerUserRoutes(app);
+  await registerShiftRoutes(app);
 
   return app;
 }
