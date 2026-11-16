@@ -150,9 +150,49 @@ describe('MenuAdmin', () => {
     await u.click(within(dialog).getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(calls(f, 'POST', '/api/products')).toHaveLength(1));
     expect(calls(f, 'POST', '/api/products')[0]).toEqual({
-      categoryId: 1, name: 'Churrasco', description: '', price: 45000, taxKind: 'iva',
+      categoryId: 1, code: null, name: 'Churrasco', description: '', price: 45000, taxKind: 'iva',
       available: true, favorite: false, targetOverride: null,
     });
+  });
+
+  it('sends the product code when creating and editing, and shows it in the list', async () => {
+    const u = user();
+    const f = setup('/admin/menu', (m, url) => (m === 'PUT' && url === '/api/products/11' ? json({ ...menu.products[0], code: '205' }) : undefined));
+    await u.click(await screen.findByRole('button', { name: 'Nuevo producto' }));
+    let dialog = screen.getByRole('dialog', { name: 'Nuevo producto' });
+    await u.type(within(dialog).getByLabelText('Código'), ' 205 ');
+    await u.type(within(dialog).getByLabelText('Nombre'), 'Churrasco');
+    await u.type(within(dialog).getByLabelText('Precio'), '45000');
+    await u.click(within(dialog).getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(calls(f, 'POST', '/api/products')[0]).toMatchObject({ code: '205', price: 45000 }));
+    await u.click(within(dialog).getByRole('button', { name: 'Cerrar' }));
+
+    await u.click(screen.getByRole('button', { name: 'Editar Cerveza' }));
+    dialog = screen.getByRole('dialog', { name: 'Cerveza' });
+    await u.type(within(dialog).getByLabelText('Código'), '205');
+    await u.click(within(dialog).getAllByRole('button', { name: 'Guardar' })[0]);
+    await waitFor(() => expect(calls(f, 'PUT', '/api/products/11')[0]).toMatchObject({ code: '205' }));
+  });
+
+  it('shows the code before the name in the product row', async () => {
+    setup('/admin/menu', (m, url) =>
+      url === '/api/menu' ? json({ ...menu, products: [{ ...menu.products[0], code: '205' }] }) : undefined,
+    );
+    expect(await screen.findByText(/205 · Cerveza/)).toBeTruthy();
+  });
+
+  it('a repeated code shows CODIGO_REPETIDO in Spanish', async () => {
+    const u = user();
+    setup('/admin/menu', (m, url) =>
+      m === 'POST' && url === '/api/products' ? json({ error: 'CODIGO_REPETIDO' }, 409) : undefined,
+    );
+    await u.click(await screen.findByRole('button', { name: 'Nuevo producto' }));
+    const dialog = screen.getByRole('dialog', { name: 'Nuevo producto' });
+    await u.type(within(dialog).getByLabelText('Código'), '205');
+    await u.type(within(dialog).getByLabelText('Nombre'), 'Churrasco');
+    await u.type(within(dialog).getByLabelText('Precio'), '45000');
+    await u.click(within(dialog).getByRole('button', { name: 'Guardar' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('Ya existe un producto con ese código');
   });
 
   it('labels taxes and destinations in Spanish', async () => {
@@ -286,6 +326,16 @@ describe('UsersAdmin', () => {
     await u.click(within(dialog).getByRole('button', { name: 'Generar PIN' }));
     await waitFor(() => expect(calls(f, 'POST', '/api/users/3/reset-pin')).toHaveLength(1));
     expect((await screen.findByTestId('pin-show')).textContent).toBe('Entrégale este PIN a Ana: 1357');
+  });
+
+  it('Desactivar asks for confirmation before deactivating', async () => {
+    const u = user();
+    const f = setup('/admin/usuarios', (m, url) => (m === 'PUT' && url === '/api/users/3' ? json({ ...users[2], active: false }) : undefined));
+    await u.click(await screen.findByRole('button', { name: 'Desactivar Ana' }));
+    const dialog = screen.getByRole('dialog', { name: '¿Desactivar a Ana? Ya no podrá entrar.' });
+    expect(calls(f, 'PUT', '/api/users/3')).toHaveLength(0);
+    await u.click(within(dialog).getByRole('button', { name: 'Desactivar' }));
+    await waitFor(() => expect(calls(f, 'PUT', '/api/users/3')).toEqual([{ active: false }]));
   });
 
   it('only the dueño can create administrators', async () => {

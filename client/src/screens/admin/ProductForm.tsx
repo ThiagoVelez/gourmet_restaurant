@@ -22,6 +22,7 @@ export function ProductForm({
   const initial = menu.products.find((p) => p.id === productId);
   const product = menu.products.find((p) => p.id === id);
   const [name, setName] = useState(initial?.name ?? '');
+  const [code, setCode] = useState(initial?.code ?? '');
   const [description, setDescription] = useState(initial?.description ?? '');
   const [price, setPrice] = useState(initial ? String(initial.price) : '');
   const [taxKind, setTaxKind] = useState<TaxKind>(initial?.taxKind ?? 'impoconsumo');
@@ -43,6 +44,7 @@ export function ProductForm({
     }
     const body = {
       categoryId,
+      code: code.trim() || null,
       name: name.trim(),
       description,
       price: parseAmount(price),
@@ -94,6 +96,10 @@ export function ProductForm({
         <label>
           Nombre
           <input value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <label>
+          Código (opcional)
+          <input aria-label="Código" inputMode="numeric" placeholder="205" value={code} onChange={(e) => setCode(e.target.value)} />
         </label>
         <label>
           Descripción

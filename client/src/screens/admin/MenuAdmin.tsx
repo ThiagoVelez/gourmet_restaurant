@@ -79,6 +79,7 @@ export function MenuAdmin() {
                 {p.photoUrl && <img className="category-photo" src={p.photoUrl} alt="" />}
                 <span className="admin-row-main">
                   {p.favorite && '★ '}
+                  {p.code && `${p.code} · `}
                   {p.name}
                   <span className="muted"> · {formatCOP(p.price)}</span>
                 </span>

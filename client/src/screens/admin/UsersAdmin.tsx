@@ -15,6 +15,7 @@ export function UsersAdmin() {
   const [form, setForm] = useState<Form>(null);
   const [shown, setShown] = useState<Shown | null>(null);
   const [resetting, setResetting] = useState<User | null>(null);
+  const [deactivating, setDeactivating] = useState<User | null>(null);
   const [error, setError] = useState('');
 
   const load = useCallback(() => {
@@ -103,7 +104,9 @@ export function UsersAdmin() {
                 type="button"
                 className={u.active ? 'btn danger' : 'btn'}
                 aria-label={`${u.active ? 'Desactivar' : 'Activar'} ${u.name}`}
-                onClick={() => void run(() => api('PUT', `/api/users/${u.id}`, { active: !u.active }))}
+                onClick={() =>
+                  u.active ? setDeactivating(u) : void run(() => api('PUT', `/api/users/${u.id}`, { active: true }))
+                }
               >
                 {u.active ? 'Desactivar' : 'Activar'}
               </button>
@@ -111,6 +114,33 @@ export function UsersAdmin() {
           </div>
         ))}
       </section>
+
+      {deactivating && (
+        <div className="sheet-backdrop" onClick={() => setDeactivating(null)}>
+          <div
+            className="sheet"
+            role="dialog"
+            aria-label={`¿Desactivar a ${deactivating.name}? Ya no podrá entrar.`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2>¿Desactivar a {deactivating.name}? Ya no podrá entrar.</h2>
+            <button
+              type="button"
+              className="btn danger"
+              onClick={() => {
+                const u = deactivating;
+                setDeactivating(null);
+                void run(() => api('PUT', `/api/users/${u.id}`, { active: false }));
+              }}
+            >
+              Desactivar
+            </button>
+            <button type="button" className="link-btn" onClick={() => setDeactivating(null)}>
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
 
       {resetting && (
         <div className="sheet-backdrop" onClick={() => setResetting(null)}>
