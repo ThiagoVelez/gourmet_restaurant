@@ -7,11 +7,14 @@ import { registerUserRoutes } from './users/routes';
 import { registerShiftRoutes } from './shift/routes';
 import { registerMenuRoutes } from './menu/routes';
 import { registerTableRoutes } from './tables/routes';
+import { registerPrintingRoutes } from './printing/routes';
+import { createPrintWorker, type PrintWorker } from './printing/queue';
+import type { PrinterDriver } from './printing/driver';
 
 export interface Deps {
   db: Db;
   now: () => Date;
-  printerDriver: unknown; // PrinterDriver arrives in Task 7
+  printerDriver: PrinterDriver;
   photosDir: string;
 }
 
@@ -19,6 +22,7 @@ declare module 'fastify' {
   interface FastifyInstance {
     hub: Hub;
     deps: Deps;
+    printWorker: PrintWorker;
   }
 }
 
@@ -27,6 +31,9 @@ export async function buildApp(deps: Deps): Promise<FastifyInstance> {
   const hub = new Hub();
   app.decorate('hub', hub);
   app.decorate('deps', deps);
+  // Created but not started: main.ts calls app.printWorker.start().
+  app.decorate('printWorker', createPrintWorker(deps, hub));
+  app.addHook('onClose', async () => app.printWorker.stop());
 
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof AppError) {
@@ -52,6 +59,7 @@ export async function buildApp(deps: Deps): Promise<FastifyInstance> {
   await registerShiftRoutes(app);
   await registerMenuRoutes(app);
   await registerTableRoutes(app);
+  await registerPrintingRoutes(app);
 
   return app;
 }

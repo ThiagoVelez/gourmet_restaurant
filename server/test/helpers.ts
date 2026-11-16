@@ -4,12 +4,9 @@ import { join } from 'node:path';
 import { buildApp } from '../src/app';
 import type { Role } from '@resto/shared';
 import { openDb } from '../src/db/db';
+import { FakeDriver } from '../src/printing/fakeDriver';
 import { createSession } from '../src/users/service';
 
-// Placeholder until Task 7 introduces FakeDriver.
-export interface PlaceholderDriver {
-  sent: unknown[];
-}
 
 export async function makeTestApp(opts: { now?: Date } = {}) {
   let current = opts.now ?? new Date('2026-01-01T12:00:00-05:00');
@@ -20,7 +17,7 @@ export async function makeTestApp(opts: { now?: Date } = {}) {
   };
   const db = openDb(':memory:');
   const photosDir = mkdtempSync(join(tmpdir(), 'resto-photos-'));
-  const driver: PlaceholderDriver = { sent: [] };
+  const driver = new FakeDriver();
   const app = await buildApp({
     db,
     now: () => current,
